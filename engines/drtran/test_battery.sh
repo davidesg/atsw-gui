@@ -438,11 +438,20 @@ echo "   residuos de diagnóstico sin des-normalizar, doble conteo en la previsi
 echo "   covarianzas liberadas ignoradas, y la varianza sin descomponer."
 echo ""
 
+# gain y mlag se definian mas abajo (seccion 4), DESPUES de usarse aqui: bash
+# daba «command not found», el valor salia vacio y cmp1 se saltaba la
+# comparacion en silencio. Van antes de su primer uso.
+gain()  { grep -E "^  gain " "$1"     | awk '{print $2}'; }
+mlag()  { grep -E "^  mean lag " "$1" | awk '{print $3}'; }
+
 # cross <desc> <fichero_Y> <fichero_X...> -- <opciones>
 cross() {
     local desc="$1"; shift
     local A="$TMPDIR/x_a.txt" B="$TMPDIR/x_b.txt"
-    $DRTRAN "$@" -f 6     -o "$A" >/dev/null 2>&1
+    # A = el cast por RESTA (-S), B = el EMPOTRADO (-V). Desde que -V es el
+    # defecto (ad8eac3), la primera corrida sin bandera era también empotrada
+    # y este arnés comparaba el empotrado consigo mismo.
+    $DRTRAN "$@" -f 6 -S  -o "$A" >/dev/null 2>&1
     $DRTRAN "$@" -f 6 -V  -o "$B" >/dev/null 2>&1
 
     if ! grep -q "Log-likelihood =" "$A" || ! grep -q "Log-likelihood =" "$B"; then
@@ -472,8 +481,19 @@ cross() {
         python3 -c "import sys; sys.exit(0 if abs($2-($3)) < $4 else 1)" \
             || bad="$bad $1($2/$3)"
     }
-    cmp1 gain  "$(gain "$A")"  "$(gain "$B")"  0.01
-    cmp1 mlag  "$(mlag "$A")"  "$(mlag "$B")"  0.05
+    # una ganancia y un retardo medio POR ENLACE: con dos entradas o con la red
+    # hay varias lineas, y se compara cada una con la suya.
+    local k ga gb
+    k=0
+    while read -r ga; do
+        k=$((k + 1)); gb=$(gain "$B" | sed -n "${k}p")
+        cmp1 "gain$k" "$ga" "$gb" 0.01
+    done < <(gain "$A")
+    k=0
+    while read -r ga; do
+        k=$((k + 1)); gb=$(mlag "$B" | sed -n "${k}p")
+        cmp1 "mlag$k" "$ga" "$gb" 0.05
+    done < <(mlag "$A")
     cmp1 padq  "$(grep -oE 'p = [0-9.]+\)' "$A" | head -1 | grep -oE '[0-9.]+')" \
                "$(grep -oE 'p = [0-9.]+\)' "$B" | head -1 | grep -oE '[0-9.]+')" 0.02
 
@@ -524,7 +544,7 @@ cross "parámetro COMPARTIDO (delta1 = phi_2)" \
 
 # y la previsión recursiva
 RA="$TMPDIR/xr_a.txt"; RB="$TMPDIR/xr_b.txt"
-$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1    -R 168 -f 12 -o "$RA" >/dev/null 2>&1
+$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -S -R 168 -f 12 -o "$RA" >/dev/null 2>&1
 $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -V -R 168 -f 12 -o "$RB" >/dev/null 2>&1
 rrm() { grep -A"$((1 + $2))" "h      n        MAE" "$1" | tail -1 | awk '{print $4}'; }
 check "previsión recursiva: RMSE a h=1 coincide"  "$(rrm "$RA" 1)"  "$(rrm "$RB" 1)"  0.002
@@ -921,9 +941,7 @@ echo "     g = nu(1) = omega(1)/delta(1)"
 echo "     m = nu'(1)/nu(1) = b + [SUM k*omega_k]/omega(1) + [SUM j*delta_j]/delta(1)"
 echo ""
 
-gain()  { grep -E "^  gain " "$1"     | awk '{print $2}'; }
 gainse(){ grep -E "^  gain " "$1"     | awk '{print $3}'; }
-mlag()  { grep -E "^  mean lag " "$1" | awk '{print $3}'; }
 mlagse(){ grep -E "^  mean lag " "$1" | awk '{print $4}'; }
 
 # --- AUTOCOMPROBACIÓN EXACTA: con s=0 y r=0, la ganancia ES omega_0 y el

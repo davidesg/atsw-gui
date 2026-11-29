@@ -30,6 +30,8 @@ publicación: `v*`.
   cortados ahí y los parámetros fijos, como en drtran y drvarma. **Cambian
   `<base>.recursive` y el resumen de la evaluación**; el ajuste, `-f` y lo
   demás no cambian.
+- Solo muerde con parte MA (q > 0): con q = 0 la recursión no lee residuos
+  y las dos evaluaciones dan lo mismo.
 
 ### La tabla de previsión de fuf en el `.out`
 

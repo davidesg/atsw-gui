@@ -17,6 +17,19 @@ publicación: `v*`.
 - Con `-estwin E -O -1` es el seguimiento: observaciones nuevas, el mismo
   modelo, sus errores a un paso en la columna ERR y la previsión desde el
   último dato. Sin `-O` no cambia nada.
+### BUG-68: la evaluación fuera de muestra veía los datos posteriores a cada origen
+
+- `-estwin E -f H` obtenía los residuos en UNA pasada de `elf` sobre toda la
+  muestra, con los parámetros de la ventana. El residuo exacto en el origen
+  depende de los datos posteriores, también de los que se iban a puntuar, así
+  que los errores publicados eran demasiado pequeños: en visón-rata
+  almizclera, un RMSE entre un 5 % y un 17 % menor en la serie no
+  estacionaria. La vara de medir (el sistema diagonal, que puntúa drvarma)
+  corta los datos en cada origen: el VEC se medía con ventaja.
+- Ahora `Ybar` y los residuos se rehacen en cada origen con los datos
+  cortados ahí y los parámetros fijos, como en drtran y drvarma. **Cambian
+  `<base>.recursive` y el resumen de la evaluación**; el ajuste, `-f` y lo
+  demás no cambian.
 
 ### La tabla de previsión de fuf en el `.out`
 

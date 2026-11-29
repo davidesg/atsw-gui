@@ -5,7 +5,8 @@
 # Python port), BUG-61 (2026-10-18, the Windows build of the port), BUG-62
 # (2026-10-24, the shakedown of sima 0.2.0), BUG-63 (the same shakedown) and
 # BUG-64 (2026-10-25, the Monte Carlo of docs/ESTUDIO_CRT_2026-10-24.md),
-# BUG-66 and BUG-67 (2026-10-30, registered from drvec-python's TODO.md).
+# BUG-66 and BUG-67 (2026-10-30, registered from drvec-python's TODO.md),
+# BUG-68 (2026-11-29, found while adding -O).
 #
 #   sh tests/repro/repro.sh            all of them
 #   sh tests/repro/repro.sh 23 31      only those
@@ -278,6 +279,11 @@ fi
 
 if want 67; then hdr 67 "-fdhess: the s.e. move with an ulp of x and with the step"
   python3 "$HERE/fdhess_noise.py" "$B"
+  [ $? -eq 1 ] && echo "  (exit 1: open)"
+fi
+
+if want 68; then hdr 68 "-estwin: the rolling evaluation saw the data after each origin"
+  python3 "$HERE/eval_future.py" "$B"
   [ $? -eq 1 ] && echo "  (exit 1: open)"
 fi
 echo

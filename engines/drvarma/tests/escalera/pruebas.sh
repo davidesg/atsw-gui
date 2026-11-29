@@ -171,6 +171,68 @@ if [ "$1" = 3456 ] && [ "$2" = 0 ] && python3 -c "import sys; sys.exit(0 if $3 <
 else
     falla "previsiones contra fue: $r (n, faltan, error relativo maximo)"
 fi
+# 10c. EL ORIGEN DEL INFORME (-O g): independiente de la ventana, como en
+#      drtran. Con -estwin 216 -O -1 el informe sale del ULTIMO dato con los
+#      parametros y la sigma2 de la ventana: es el seguimiento. Tiene que dar
+#      lo que fue da con parametros fijos en ese origen (la misma referencia
+#      de 10b), y lo que el propio .recursive lleva en su ultimo origen.
+origen() {   # <.forecast> <.recursive> <origen m/aaaa> -> "n max|fc-rec| maxrel|fc-fue|"
+python3 - "$1" "$2" $DX/fue_recursive_reference.csv "$3" <<'PY'
+import re, sys
+def filas(p, org):
+    d = {}
+    for l in open(p).read().splitlines():
+        t = l.replace(',', ' ').split()
+        if len(t) == 4 and t[2].isdigit() and t[0] == org:
+            d[(t[1], int(t[2]))] = float(t[3])
+    return d
+org = sys.argv[4]
+rec, ref = filas(sys.argv[2], org), filas(sys.argv[3], org)
+F, cur, h = {}, None, 0
+for l in open(sys.argv[1]).read().splitlines():
+    m = re.match(r"\s*Series \d+ \((\S+)\):", l)
+    if m:
+        cur, h = m.group(1), 0
+        continue
+    t = l.split()
+    if cur and len(t) >= 8 and re.match(r"\d+/\d{4}$", t[0]):
+        h += 1
+        F[(cur, h)] = float(t[1])
+if not F or set(F) != set(rec) or set(F) != set(ref):
+    print(len(F), 9, 9)
+else:
+    print(len(F), "%.3g" % max(abs(F[k] - rec[k]) for k in F),
+          "%.3g" % max(abs(F[k] - ref[k]) / abs(ref[k]) for k in F))
+PY
+}
+"$BIN" $DX/IPC_ES_ext.pre $DX/IPC_FR_ext.pre $DX/IPC_DE_ext.pre 0 0 -diagcov \
+    -forecast 24 -estwin 216 -O -1 -o "$TMP/fo" > "$TMP/fo.log" 2>&1
+set -- $(origen "$TMP/fo.forecast" "$TMP/fo.recursive" 11/2023)
+if [ "$1" = 72 ] && python3 -c "import sys; sys.exit(0 if $2 < 1e-4 and $3 < 1e-5 else 1)"; then
+    bien "-O -1: el informe sale del ultimo dato y coincide con fue (error relativo $3)"
+else
+    falla "-O -1 contra el .recursive y contra fue: $* (n, max abs, max rel)"
+fi
+grep -q "FORECAST ORIGIN : 11/2023" "$TMP/fo.out" \
+    && bien "-O -1: la tabla de fuf dice el origen 11/2023" \
+    || falla "-O -1: la tabla de fuf no dice el origen 11/2023"
+cmp -s "$TMP/fo.recursive" "$TMP/fc.recursive" \
+    && bien "-O no toca el .recursive ni la evaluacion" \
+    || falla "-O cambia el .recursive"
+"$BIN" $DX/IPC_ES_ext.pre $DX/IPC_FR_ext.pre $DX/IPC_DE_ext.pre 0 0 -diagcov \
+    -forecast 24 -estwin 216 -O 240 -o "$TMP/fg" > "$TMP/fg.log" 2>&1
+set -- $(origen "$TMP/fg.forecast" "$TMP/fg.recursive" 12/2021)
+if [ "$1" = 72 ] && python3 -c "import sys; sys.exit(0 if $2 < 1e-4 and $3 < 1e-5 else 1)"; then
+    bien "-O 240: el informe sale de 12/2021 y coincide con fue (error relativo $3)"
+else
+    falla "-O 240 contra el .recursive y contra fue: $* (n, max abs, max rel)"
+fi
+"$BIN" "$ES" "$FR" 0 0 -O -1 > "$TMP/oe.log" 2>&1
+grep -q "ERROR: -O needs a horizon" "$TMP/oe.log" \
+    && bien "-O sin -forecast: error claro" || falla "-O sin -forecast no avisa"
+"$BIN" "$ES" "$FR" 0 0 -forecast 4 -O 100000 > "$TMP/oe.log" 2>&1
+grep -q "ERROR: -O 100000 is beyond" "$TMP/oe.log" \
+    && bien "-O mayor que la muestra: error claro" || falla "-O mayor que la muestra no avisa"
 "$BIN" "$ES" "$FR" 0 0 -estwin 100 > "$TMP/ew.log" 2>&1
 rc=$?
 [ $rc -eq 1 ] && grep -q "needs a horizon" "$TMP/ew.log" \

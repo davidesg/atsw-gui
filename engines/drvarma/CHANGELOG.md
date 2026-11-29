@@ -9,6 +9,18 @@ Versions up to 0.4 were maintained as directory snapshots (`drvarma_v.01` …
 
 ## [5.0.0] — unreleased
 
+### Added — `-O g`: the origin of the forecast report
+
+The ladder already forecast with fixed parameters from every origin
+(`NAME.recursive`); the report itself always left from the end of the
+estimation sample. `-O g` puts its origin at observation `g` of the first
+series, and `-O -1` at the current end of the data, with the parameters and
+σ² of the estimation, as in drtran. `-estwin N -O -1` is the tracking mode:
+new observations, the same parameters, their one-step errors in the ERR column
+and the forecast from the last datum. Without `-O` nothing changes. On the
+diagonal system the report from the last datum is fue's fixed-parameter
+forecast (relative error 1.2e-06).
+
 ### Changed — `-deseason` works on the Box-Cox scale (BUG-0010)
 
 - The seasonal pattern was estimated on the differences of the raw levels,

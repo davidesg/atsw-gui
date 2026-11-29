@@ -139,6 +139,8 @@ int  nser, nobs;
 real **Y2_levels = NULL;
 int    global_estwin = 0;   /* -estwin E: fit on 1..E and roll the origin (P5.2) */
 int    nobs_full     = 0;   /* observations available, before trimming             */
+int    global_forigin = 0;  /* -O g: origin of the forecast report, as an OBSERVATION
+                               of the .inp; -1 = the end of the data; 0 = not given */
 int  global_levels = 1;   /* default: .inp carries every series in LEVELS.
                              -differenced selects the legacy layout, where
                              cols 1..s arrive already differenced.            */
@@ -6340,6 +6342,47 @@ static int rolling_eval(real *x, int E, int H)
 }
 
 
+/*  forecast_at_origin — THE ORIGIN OF THE FORECAST REPORT (-O g).
+ *
+ *  The estimation sample and the origin of the report are two independent
+ *  choices, as in drtran and drvarma: the parameters and sigma2 are the
+ *  ESTIMATION's; the report -- the .out, <base>.forecast, fuf's table with
+ *  its ERR column -- leaves from observation g.  -O -1 is the current end of
+ *  the data; with -estwin E that is the tracking mode: new observations, the
+ *  same parameters, their one-step errors and the forecast from the last
+ *  datum.
+ *
+ *  The residuals up to the origin come from elf on the data CUT AT THE
+ *  ORIGIN, with the parameters held: nothing later than the origin enters.
+ *  `o` is the row of datamat (observation g of the .inp is row g - 1, one
+ *  being consumed by the difference).                                       */
+static int forecast_vec(struct Tvarma *v, real **B2, int H, real conf);
+static int forecast_at_origin(real *x, real sigma2_est, real **B2, int o, int H)
+{
+    struct Tvarma vf;
+    int  save_nobs = nobs, ifr = 0, rc;
+    real p1, p2, p3;
+
+    if (o < 10 || o > nobs_full) return 1;
+    nobs = o;
+    vec_shootx(x, &vf, &ifr, 1, 0);
+    vf.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    if (ifr == 0)
+        elf(vf.m, vf.n, vf.p, vf.q, vf.mu, vf.phi, vf.theta, vf.qq, vf.w,
+            1.0, vf.xitol, TRUE, vf.a, &p1, &p2, &p3, &ifr);
+    if (ifr > 0) {
+        vec_shootx(x, &vf, &ifr, 0, 1);
+        nobs = save_nobs;
+        return 2;
+    }
+    vf.sigma2 = sigma2_est;            /* the ESTIMATION's scale, held */
+    rc = forecast_vec(&vf, B2, H, 0.95);
+    vec_shootx(x, &vf, &ifr, 0, 1);
+    nobs = save_nobs;
+    return rc;
+}
+
+
 /*****************************************************************************/
 /*  P6.8 — THE HYPOTHESES A VEC ANSWERS, AND THAT COST NO ESTIMATION       */
 /*                                                                           */
@@ -9357,7 +9400,14 @@ static void report_fit(real *x, real *dev, real **cov, int npar,
 
         /*  P5 — the forecast, here: it is the last place where B2m is still
          *  alive and where the fit is already made and diagnosed.            */
-        if (global_fcast > 0) forecast_vec(vp, B2m, global_fcast, 0.95);
+        if (global_fcast > 0 && global_forigin != 0) {
+            /*  -O g counts observations of the .inp; row g - 1 of datamat.  */
+            int o = (global_forigin < 0) ? nobs_full : global_forigin - 1;
+            if (forecast_at_origin(x, vp->sigma2, B2m, o, global_fcast) != 0)
+                fprintf(outputv, "\n(-O %d: no forecast from that origin; it must be "
+                                 "inside 11..%d)\n", global_forigin, nobs_full + 1);
+        }
+        else if (global_fcast > 0) forecast_vec(vp, B2m, global_fcast, 0.95);
         if (global_estwin > 0) {
             if (global_fcast < 1)
                 fprintf(outputv, "\n(-estwin needs a horizon: give -f H)\n");
@@ -10284,6 +10334,7 @@ enum opt_arg {
     A_NONE,      /* bandera                                                  */
     A_STR,       /* file or prefix, mandatory                                */
     A_INT_POS,   /* entero >= 1, obligatorio                                 */
+    A_ORIGIN,    /* an integer >= 1, or -1 (the end of the data) (-O)        */
     A_CASE,      /* 1, 2 o 3                                                 */
     A_METHOD,    /* 1 o 2                                                    */
     A_REAL,      /* real, obligatorio                                        */
@@ -10325,6 +10376,7 @@ static const struct opt_spec {
     { "-mafree",      A_NONE,     NULL   },
     { "-f",           A_INT_POS,  "H"    },
     { "-estwin",      A_INT_POS,  "E"    },
+    { "-O",           A_ORIGIN,   "g"    },
     { "-C",           A_STR,      "FILE" },
     { "-matri",       A_NONE,     NULL   },
     { "-rankadm",     A_TOL_OPT,  "[tol]"},
@@ -10522,6 +10574,13 @@ static void usage(FILE *o)
     fprintf(o, "                 Needs -f H.  The summary goes to the .out and the\n");
     fprintf(o, "                 per-origin errors to <file>.recursive, which is\n");
     fprintf(o, "                 what a test of equal predictive ability needs\n\n");
+    fprintf(o, "  -O g           the ORIGIN of the forecast report: observation g of\n");
+    fprintf(o, "                 the .inp, or -1 for the current end of the data.\n");
+    fprintf(o, "                 Independent of -estwin: the parameters and sigma2\n");
+    fprintf(o, "                 stay the estimation's.  With -estwin E -O -1: new\n");
+    fprintf(o, "                 observations, same parameters, forecast from the\n");
+    fprintf(o, "                 last datum (tracking).  Needs -f H.  Default: the\n");
+    fprintf(o, "                 end of the estimation sample\n\n");
     fprintf(o, "  -C FILE        write those per-origin errors to FILE instead of\n");
     fprintf(o, "                 <file>.recursive.  A redirection, not a condition\n\n");
     fprintf(o, "Every run also reports, without being asked, Wald tests of weak\n");
@@ -10635,6 +10694,13 @@ static void validate_cli(int argc, char *argv[], int first)
             if (i + 1 >= argc) bad_cli("%s needs %s", o->name, o->val);
             if (!arg_int(argv[i+1], &iv) || iv < 1)
                 bad_cli("%s needs an integer >= 1, got `%s'", o->name, argv[i+1]);
+            i++;
+            break;
+        case A_ORIGIN:
+            if (i + 1 >= argc) bad_cli("%s needs %s", o->name, o->val);
+            if (!arg_int(argv[i+1], &iv) || (iv < 1 && iv != -1))
+                bad_cli("%s needs an observation number >= 1, or -1 for the end of the data, got `%s'",
+                        o->name, argv[i+1]);
             i++;
             break;
         case A_CASE:
@@ -10866,6 +10932,14 @@ static int parse_cli(int argc, char *argv[])
             global_fcast = atoi(argv[++i]);
         else if (strcmp(argv[i], "-estwin") == 0 && i+1 < argc)
             global_estwin = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-O") == 0 && i+1 < argc) {
+            global_forigin = atoi(argv[++i]);
+            if (global_forigin == 0 || global_forigin < -1) {
+                fprintf(stderr, "ERROR: -O needs an observation number, or -1 "
+                                "for the end of the data\n");
+                exit(2);
+            }
+        }
         else if (strcmp(argv[i], "-C") == 0 && i+1 < argc)
             fc_csv = argv[++i];
         else if (strcmp(argv[i], "-warma") == 0)    global_warma = 1;
@@ -11181,6 +11255,10 @@ static int parse_cli(int argc, char *argv[])
      *  levels are cumulated from an arbitrary zero, so a LEVEL forecast of
      *  Y2 and a MAPE on it mean nothing (muskrat 1.41 for ~13.6, MAPE 107.9 %
      *  for 2.98 %).  Refused rather than printed.                          */
+    if (global_forigin != 0 && global_fcast < 1) {
+        fprintf(stderr, "ERROR: -O needs a horizon: give -f H\n");
+        exit(2);
+    }
     if (!global_levels && (global_fcast > 0 || global_estwin > 0)) {
         fprintf(stderr,
             "ERROR: -f and -estwin are incompatible with -differenced: the Y2\n"

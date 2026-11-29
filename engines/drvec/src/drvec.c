@@ -6201,10 +6201,19 @@ static void forecast_core(struct Tvarma *v, real **B2, int o, int H,
  *  have NOT seen the datum they are scored against, and the window gives that.
  *
  *  THE RESIDUALS.  The recursion needs the shocks up to the origin, and at
- *  origins later than E they do not exist yet.  They are obtained in ONE pass:
- *  Ybar is rebuilt over the whole sample with the parameters from 1..E and elf
- *  is called with atf = TRUE.  No information is brought forward: each origin
- *  uses only what there is up to it, and the parameters come from 1..E.       */
+ *  origins later than E they do not exist yet.  They are obtained AT EACH
+ *  ORIGIN, from the data CUT AT THAT ORIGIN: Ybar is rebuilt over 1..o with
+ *  the parameters from 1..E and elf is called with atf = TRUE.
+ *
+ *  It used to be ONE pass over the whole sample, on the belief that "no
+ *  information is brought forward".  It is: elf's residual at t is the
+ *  expectation of the shock given ALL the data it is handed, so the residual
+ *  at the origin had already seen the observations the forecast was about to
+ *  be scored against.  Changing only the LAST datum of mink-muskrat moved the
+ *  forecast from origin 45, and the RMSE came out 5 to 17 % below the one
+ *  from the cut sample -- measured against a diagonal rung that drvarma scores
+ *  honestly.  drtran and drvarma cut at each origin; so does this now.
+ *  BUG-68.  It costs one elf per origin, with the parameters held.           */
 static int rolling_eval(real *x, int E, int H)
 {
     int M = nser, r = global_r, s = M - r, i, h, o, nor = 0;
@@ -6217,7 +6226,9 @@ static int rolling_eval(real *x, int E, int H)
 
     if (E + H > nobs_full) return 1;
 
-    nobs = nobs_full;                      /* filter over the WHOLE sample    */
+    /*  The first origin, here: it is also the check that the cast and elf
+     *  work at all with these parameters, before anything is allocated.      */
+    nobs = E;                              /* the data CUT AT THE ORIGIN      */
     vec_shootx(x, &vf, &ifr, 1, 0);
     /*  THE TRUNCATION TOLERANCE, WHICH WAS MISSING.  vec_shootx fills the
      *  structure except for this field -- every site that uses it sets it, and
@@ -6284,6 +6295,19 @@ static int rolling_eval(real *x, int E, int H)
     }
 
     for (o = E; o + H <= nobs_full; o++) {
+        if (o > E) {
+            /*  BUG-68: rebuild Ybar and the residuals on 1..o, and nothing
+             *  later.  The cast of the previous origin is released first.    */
+            vec_shootx(x, &vf, &ifr, 0, 1);
+            nobs = o;
+            ifr = 0;
+            vec_shootx(x, &vf, &ifr, 1, 0);
+            vf.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+            if (ifr == 0)
+                elf(vf.m, vf.n, vf.p, vf.q, vf.mu, vf.phi, vf.theta, vf.qq, vf.w,
+                    1.0, vf.xitol, TRUE, vf.a, &p1, &p2, &p3, &ifr);
+            if (ifr > 0) continue;         /* this origin cannot be scored    */
+        }
         forecast_core(&vf, B2r, o, H, Yb, lev);
         nor++;
         for (h = 1; h <= H; h++)

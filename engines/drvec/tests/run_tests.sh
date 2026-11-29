@@ -2141,6 +2141,21 @@ run "$MM" 2 1 1 -case 2 -f 4 -O 5000
 grep -aq 'no forecast from that origin' "$TMP/case.out" \
     && ok "-O beyond the data says so in the .out" \
     || bad "-O beyond the data" "no explanation"
+#  BUG-68: la evaluacion no puede ver nada posterior a cada origen. Cambiar
+#  SOLO el ultimo dato no mueve la prevision del origen 45, y esa prevision
+#  es la que el propio programa da desde el final de la ventana.
+if python3 tests/repro/eval_future.py "$DRVEC" > "$TMP/bug68.txt" 2>&1; then
+    ok "the rolling evaluation uses nothing later than each origin (BUG-68)"
+else bad "BUG-68" "$(tail -1 "$TMP/bug68.txt")"; fi
+#  Y entonces la evaluacion y -O dicen LO MISMO en cualquier origen: la fila
+#  del origen 50 de <base>.recursive es la prevision de -O 51 (la observacion
+#  51 del .inp es la fila 50 tras la diferencia).
+run "$MM" 2 1 1 -case 2 -f 4 -estwin 45 -O 51
+ev=$(awk -F, '$1==50 && $2==1 && $3=="muskrat"{printf "%.6f", $5}' "$TMP/case.recursive")
+fo=$(sed -n '/^Series 1/,$p' "$TMP/case.forecast" | awk 'NR==3{printf "%.6f", $2}')
+if [ -n "$ev" ] && [ "$ev" = "$fo" ]; then
+    ok "the evaluation and -O agree at an inner origin ($ev)"
+else bad "evaluation vs -O" "origin 50: $ev in .recursive, $fo with -O 51"; fi
 echo
 
 # 8f. EL REFACTOR DEL .pre, que -interv no aplicaba.

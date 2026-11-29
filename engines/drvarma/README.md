@@ -75,13 +75,14 @@ the regular AR and MA orders. Results are written to `file.out` (and
 | `-scale factor` | rescale the series after Box-Cox (**default 100**); improves the conditioning of the convergence criteria; forecasts are inverted back to original units. On this path the Box-Cox is (y^λ − 1)/λ also with λ = 1 (y − 1); the ladder uses fue's, refactor·y |
 | `-forecast N` | forecast N periods ahead → `file.forecast` |
 | `-estwin N` | estimate parameters on the first N raw observations, then write `file.recursive` with **fixed-parameter** forecasts from every origin to the end of the data (use with `-forecast`); enables out-of-sample comparison across origins without re-estimating |
+| `-O g` | origin of the forecast report: observation `g` of the first series, or `-1` for the end of the data; the parameters and σ² stay the estimation's (with `-estwin N -O -1`: tracking) |
 | `-volexp [α window]`, `-volmov [window]` | exponential / moving-window volatility |
 
 ### The ladder: fue's files as input (5.0)
 
 ```
 drvarma A.pre B.pre [C.pre ...] p q [-diagcov] [-redet] [-fixarma] [-m 1|2] [-o NAME]
-                                    [-forecast H [-estwin N]] [-irfboot N]
+                                    [-forecast H [-estwin N] [-O g]] [-irfboot N]
                                     [-lik elf|shea|both] [-hessian fd|bfgs]
                                     [-links "A<-B,..."] [-zero "AR1[A<-B],..."]
                                     [-start zero|ols]

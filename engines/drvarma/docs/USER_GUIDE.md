@@ -170,6 +170,7 @@ diagonal of the system; `p`/`q` add the dynamics between series. Options:
 | `-o NAME` | results to `NAME.out` (default: the `.pre` names joined by `_`) |
 | `-forecast H` | forecast H periods, every series in its level → `NAME.forecast` |
 | `-estwin N` | estimate on the first N observations of the first series, then fixed-parameter forecasts from every origin to the end → `NAME.recursive`, with MAE/RMSE/MAPE by series and horizon in the `.out` (needs `-forecast`) |
+| `-O g` | the ORIGIN of the forecast report: observation `g` of the first series, or `-1` for the current end of the data. Independent of `-estwin`: the parameters and σ² stay the estimation's. Default: the end of the estimation sample |
 
 The `.out` starts with the **diagonal gate**: each series fitted alone, the
 sum of their log-likelihoods, and the diagonal system evaluated at those
@@ -191,6 +192,20 @@ system's on the same data and window:
 drvarma ES.pre FR.pre DE.pre 0 0 -diagcov -forecast 24 -estwin 216 -o diag
 drvarma ES.pre FR.pre DE.pre 1 0          -forecast 24 -estwin 216 -o var1
 ```
+
+**Tracking: new observations, the same model.** The estimation window and the
+origin of the report are two independent choices, as in drtran. With
+
+```
+drvarma ES.pre FR.pre DE.pre 1 0 -forecast 24 -estwin 216 -O -1 -o seg
+```
+
+the parameters and σ² are those of the first 216 observations and the report
+(`seg.out`, `seg.forecast`, the fuf table) leaves from the LAST observation:
+its ERR column carries the one-step errors of the observations that arrived
+after the window, and the forecast starts from the last one. Append a datum to
+the `.pre` files and run it again: a new origin, the same parameters. `-O g`
+puts the origin at observation `g` instead.
 
 The diagonal system is the univariate models, and it reproduces fue's
 forecasts. A VARMA that does not improve on it out of sample has no reason to

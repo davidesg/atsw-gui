@@ -2832,14 +2832,25 @@ static void write_fuf_report(FILE *out, Fc *fc, int L)
 
 /* The point forecast from the end of the estimation sample, and, with
    -estwin, the fixed-parameter forecasts from every later origin
-   (NAME.recursive, in the format of the .inp path) and their errors.     */
-static int esc_forecasts(real *x, real sigma2, int L, int estwin, const char *name)
+   (NAME.recursive, in the format of the .inp path) and their errors.
+
+   THE ORIGIN OF THE REPORT (-O g), independent of the estimation window, as
+   in drtran: the parameters and sigma2 are those of the estimation sample;
+   the report (.out, NAME.forecast, the fuf table with its ERR column) leaves
+   from observation g of the first series. -O -1 is the CURRENT end of the
+   data: with -estwin that is the tracking mode -- new observations, the same
+   parameters, their one-step errors and the forecast from the last datum.
+   forigin = 0: the end of the estimation sample, as before.               */
+static int esc_forecasts(real *x, real sigma2, int L, int estwin, int forigin,
+                         const char *name)
 {
     Fc   fc[ESC_MAX + 1];
     char fname[600];
     FILE *ff, *fr;
-    int  a, l, k, k0, rc;
+    int  a, l, k, k0, rc, k_est = nobs_full[1] - Ts[1].nobs;
 
+    if (forigin != 0)
+        set_origin(forigin < 0 ? 0 : nobs_full[1] - forigin);
     for (a = 1; a <= act_m; a++) fc_alloc(&fc[a], Ts[act[a]].nobs, L);
     rc = esc_forecast(x, sigma2, L, fc);
     if (rc == 0) {
@@ -2853,6 +2864,7 @@ static int esc_forecasts(real *x, real sigma2, int L, int estwin, const char *na
         write_fuf_report(outputv, fc, L);
     }
     for (a = 1; a <= act_m; a++) fc_free(&fc[a], L);
+    set_origin(k_est);                 /* back to the estimation sample */
     if (rc || estwin <= 0) return rc;
 
     /* Recursive: origins from the end of the estimation window to the end
@@ -2964,7 +2976,7 @@ int escalera_requested(int argc, char *argv[])
 void escalera_usage(const char *prog)
 {
     printf("       %s A.pre B.pre [C.pre ...] p q [-diagcov] [-redet] [-fixarma]\n", prog);
-    printf("                                  [-m method] [-o NAME] [-forecast H [-estwin N]]\n");
+    printf("                                  [-m method] [-o NAME] [-forecast H [-estwin N] [-O g]]\n");
     printf("                                  [-irfboot N] [-det LIST] [-detbase file|gate]\n");
     printf("                                  [-route u|v] [-factortest] [-echelon n1,n2,...]\n");
     printf("                                  [-hessian fd|bfgs] [-lik elf|shea|both]\n");
@@ -3026,6 +3038,11 @@ void escalera_usage(const char *prog)
     printf("  -estwin N   : estimate on the first N observations of the first series,\n");
     printf("                then fixed-parameter forecasts from every origin to the end\n");
     printf("                -> NAME.recursive and an out-of-sample evaluation\n");
+    printf("  -O g        : the ORIGIN of the forecast report: observation g of the first\n");
+    printf("                series, or -1 for the current end of the data. Independent of\n");
+    printf("                -estwin: the parameters and sigma2 stay the estimation's. With\n");
+    printf("                -estwin N -O -1: new observations, same parameters, forecast\n");
+    printf("                from the last datum (tracking). Default: the estimation end\n");
 }
 
 static void base_of(const char *path, char *out, size_t n)
@@ -3050,6 +3067,7 @@ int escalera_main(int argc, char *argv[])
     const char *zero_arg = NULL, *ech_arg = NULL;
     int   ech_busca = 0, ech_nmax = 3, ech_sc = 1;
     int   i, a, argi, met_esc = 1, p, q, rc = 0, fc_h = 0, estwin = 0;
+    int   fc_origin = 0;               /* -O g: 0 = not given, -1 = data end */
     real  logL_uni[ESC_MAX + 1], s2_uni[ESC_MAX + 1], move[ESC_MAX + 1];
     real  sum_uni = 0.0, logL_gate, logL_diag;
     Fit   F, D;
@@ -3119,6 +3137,13 @@ int escalera_main(int argc, char *argv[])
             fc_h = atoi(argv[++argi]);
         else if (strcmp(argv[argi], "-estwin") == 0 && argi + 1 < argc)
             estwin = atoi(argv[++argi]);
+        else if (strcmp(argv[argi], "-O") == 0 && argi + 1 < argc) {
+            fc_origin = atoi(argv[++argi]);
+            if (fc_origin == 0 || fc_origin < -1) {
+                printf("ERROR: -O needs an observation number, or -1 for the end of the data\n");
+                return 1;
+            }
+        }
         else if (strcmp(argv[argi], "-links") == 0 && argi + 1 < argc)
             links_arg = argv[++argi];
         else if (strcmp(argv[argi], "-zero") == 0 && argi + 1 < argc)
@@ -3178,6 +3203,10 @@ int escalera_main(int argc, char *argv[])
     }
     if (fc_h < 0 || (estwin > 0 && fc_h <= 0)) {
         printf("ERROR: -estwin needs a horizon: give -forecast H\n");
+        return 1;
+    }
+    if (fc_origin != 0 && fc_h <= 0) {
+        printf("ERROR: -O needs a horizon: give -forecast H\n");
         return 1;
     }
     xitol_met = (met_esc == 2) ? -1.0e-3 : 1.0e-3;
@@ -3373,6 +3402,20 @@ int escalera_main(int argc, char *argv[])
             }
         set_origin(nobs_full[1] - estwin);
     }
+    /* -O g: the origin of the forecast report. Checked here, with the full
+       lengths known; applied in esc_forecasts.                            */
+    if (fc_origin > 0) {
+        if (fc_origin > nobs_full[1]) {
+            printf("ERROR: -O %d is beyond the %d observations of %s\n",
+                   fc_origin, nobs_full[1], Ts[1].name);
+            return 1;
+        }
+        for (i = 1; i <= n_ser; i++)
+            if (nobs_full[i] - (nobs_full[1] - fc_origin) < 2) {
+                printf("ERROR: -O %d leaves %s without data\n", fc_origin, Ts[i].name);
+                return 1;
+            }
+    }
     if (build_stationary() != 0) {
         printf("ERROR: could not build the stationary series\n");
         return 2;
@@ -3481,6 +3524,13 @@ int escalera_main(int argc, char *argv[])
                         estwin, Ts[1].name, fs, fy);
             }
             if (fc_h > 0) fprintf(f, "Forecast horizon : %d\n", fc_h);
+            if (fc_origin != 0) {
+                int oy, os, og = fc_origin < 0 ? nobs_full[1] : fc_origin;
+                ObsToDate(Ts[1].begyear, Ts[1].begtime, og, Ts[1].freq, &oy, &os);
+                fprintf(f, "Forecast origin  : %d/%d, observation %d of %s (-O); the\n"
+                           "                   parameters and sigma2 are the estimation's\n",
+                        os, oy, og, Ts[1].name);
+            }
             fprintf(f, "\n");
             print_series_table(f);
             fprintf(f, "\n");
@@ -3804,7 +3854,7 @@ int escalera_main(int argc, char *argv[])
         for (i = 1; i <= np; i++) xf[i] = F.x[i];
         fit_free(&F);
         if (ok && fc_h > 0) {
-            rc = esc_forecasts(xf, s2, fc_h, estwin, outname);
+            rc = esc_forecasts(xf, s2, fc_h, estwin, fc_origin, outname);
             if (rc) printf("Forecasting failed (code %d)\n", rc);
         }
         if (ft_phi != NULL) {

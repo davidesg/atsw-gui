@@ -494,8 +494,14 @@ cross() {
         k=$((k + 1)); gb=$(mlag "$B" | sed -n "${k}p")
         cmp1 "mlag$k" "$ga" "$gb" 0.05
     done < <(mlag "$A")
-    cmp1 padq  "$(grep -oE 'p = [0-9.]+\)' "$A" | head -1 | grep -oE '[0-9.]+')" \
-               "$(grep -oE 'p = [0-9.]+\)' "$B" | head -1 | grep -oE '[0-9.]+')" 0.02
+    # LA ADECUACION: se compara el VEREDICTO de cada enlace, no su p. El p
+    # depende del pre-muestral, que es justo lo que esta seccion dice que puede
+    # diferir entre los dos cast: en la red X->M->Y sale 0.1598 con -S y 0.1371
+    # con -V, y los dos dicen «adecuada». (Decision de David, 29-nov-2026.)
+    local vda vdb
+    vda=$(grep -oE 'The transfer is (NOT adequate|ADEQUATE)' "$A" | tr '\n' ';')
+    vdb=$(grep -oE 'The transfer is (NOT adequate|ADEQUATE)' "$B" | tr '\n' ';')
+    [ "$vda" = "$vdb" ] || bad="$bad adecuacion($vda/$vdb)"
 
     local ya yb sa sb
     ya=$(sed -n '/ l     w_Y fcst/,$p' "$A" | sed -n '3p' | awk '{print $5}')

@@ -2091,6 +2091,56 @@ cp "$MM" "$TMP/case.inp"
 if "$DRVEC" "$TMP/case" 2 1 1 -case 2 -f 4 -estwin 5 2>&1 | grep -q 'is not inside'; then
     ok "a window outside 10..n-1 is refused"
 else bad "-estwin range" "a 5-observation window was accepted"; fi
+
+#  -O g: EL ORIGEN DEL INFORME, independiente de la ventana, con la semantica
+#  de drtran y drvarma. Los parametros y sigma2 son los de la estimacion.
+fcbody() { sed -n '/^Series 1/,$p' "$1"; }
+run "$MM" 2 1 1 -case 2 -f 4
+fcbody "$TMP/case.forecast" > "$TMP/o_plain.txt"
+run "$MM" 2 1 1 -case 2 -f 4 -O -1
+fcbody "$TMP/case.forecast" > "$TMP/o_end.txt"
+if [ -s "$TMP/o_plain.txt" ] && cmp -s "$TMP/o_plain.txt" "$TMP/o_end.txt"; then
+    ok "-O -1 without a window is the plain forecast: the end of the data"
+else bad "-O -1 without -estwin" "the forecast is not the plain one"; fi
+
+run "$MM" 2 1 1 -case 2 -f 4 -estwin 45
+fcbody "$TMP/case.forecast" > "$TMP/o_win.txt"
+cp "$TMP/case.recursive" "$TMP/o_win.rec"
+run "$MM" 2 1 1 -case 2 -f 4 -estwin 45 -O 46
+fcbody "$TMP/case.forecast" > "$TMP/o_at.txt"
+if [ -s "$TMP/o_win.txt" ] && cmp -s "$TMP/o_win.txt" "$TMP/o_at.txt"; then
+    ok "-estwin 45 -O 46 is the forecast from the window end (observation 46)"
+else bad "-O at the window end" "it differs from the forecast without -O"; fi
+cmp -s "$TMP/case.recursive" "$TMP/o_win.rec" \
+    && ok "-O leaves <base>.recursive and the evaluation untouched" \
+    || bad "-O and the evaluation" "<base>.recursive changed"
+
+#  El seguimiento: ventana 45, origen en el ultimo dato. El informe sale de
+#  1911 (la observacion 63), la escala es la de la VENTANA (el s.e. a un paso
+#  es el mismo que desde el final de la ventana) y la senda es otra.
+run "$MM" 2 1 1 -case 2 -f 4 -estwin 45 -O -1
+fcbody "$TMP/case.forecast" > "$TMP/o_trk.txt"
+if grep -aq 'FORECAST ORIGIN : 1911' "$TMP/case.out"; then
+    ok "-estwin 45 -O -1: the report leaves from the last datum (1911)"
+else bad "-O -1 origin" "fuf's table does not say 1911"; fi
+se_w=$(awk 'NR==3{print $5}' "$TMP/o_win.txt"); se_t=$(awk 'NR==3{print $5}' "$TMP/o_trk.txt")
+lv_w=$(awk 'NR==3{print $2}' "$TMP/o_win.txt"); lv_t=$(awk 'NR==3{print $2}' "$TMP/o_trk.txt")
+if [ -n "$se_w" ] && [ "$se_w" = "$se_t" ] && [ "$lv_w" != "$lv_t" ]; then
+    ok "tracking keeps the window's scale (s.e. $se_t) and moves the path"
+else bad "-O -1 scale" "s.e. $se_w vs $se_t, level $lv_w vs $lv_t"; fi
+
+#  Y los rechazos.
+cp "$MM" "$TMP/case.inp"
+if "$DRVEC" "$TMP/case" 2 1 1 -case 2 -O -1 2>&1 | grep -q 'O needs a horizon'; then
+    ok "-O without -f says what is missing"
+else bad "-O without -f" "no explanation"; fi
+if "$DRVEC" "$TMP/case" 2 1 1 -case 2 -f 4 -O 0 2>&1 | grep -q 'observation number'; then
+    ok "-O 0 is refused"
+else bad "-O 0" "accepted"; fi
+run "$MM" 2 1 1 -case 2 -f 4 -O 5000
+grep -aq 'no forecast from that origin' "$TMP/case.out" \
+    && ok "-O beyond the data says so in the .out" \
+    || bad "-O beyond the data" "no explanation"
 echo
 
 # 8f. EL REFACTOR DEL .pre, que -interv no aplicaba.

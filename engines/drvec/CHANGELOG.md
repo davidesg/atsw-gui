@@ -7,6 +7,17 @@ publicación: `v*`.
 
 ## 0.14 — sin publicar
 
+### `-O g`: el origen del informe de previsión
+
+- El informe de `-f H` salía siempre del final de la muestra de estimación.
+  `-O g` pone su origen en la observación `g` del `.inp`, y `-O -1` en el
+  final actual de los datos, con los parámetros y la σ² de la estimación y
+  los residuos calculados con los datos cortados en el origen. Es la misma
+  opción, con la misma semántica, que en drtran y drvarma.
+- Con `-estwin E -O -1` es el seguimiento: observaciones nuevas, el mismo
+  modelo, sus errores a un paso en la columna ERR y la previsión desde el
+  último dato. Sin `-O` no cambia nada.
+
 ### La tabla de previsión de fuf en el `.out`
 
 - `-f H` escribe, después de su tabla, el FORECAST REPORT de fuf por serie,

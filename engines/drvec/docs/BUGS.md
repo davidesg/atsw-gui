@@ -1891,6 +1891,10 @@ parameters, and its yardstick -- the diagonal system, scored by drvarma -- cuts
 the data at each origin. The VEC was being measured with an advantage. drtran
 and drvarma never had this.
 
+**Where it bites.** Only where the forecast recursion reads residuals, that
+is, with an MA part (q > 0). With q = 0 the two evaluations are the same
+number for number, and the port's stored q = 0 cases did not move.
+
 **Repro.** `sh tests/repro/repro.sh 68` (exit 1 while open): changing only the
 last datum moves the forecast from origin 45, and the evaluation disagrees
 with the program's own forecast from the window end.

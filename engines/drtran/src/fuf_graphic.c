@@ -72,7 +72,7 @@ gnuplot_setstyle(h2,"linespoints");
 gnuplot_cmd(h2,"set pointsize .85");
 gnuplot_cmd(h2,"set lmargin 10");
 /*gnuplot_cmd(h2,"set title 'TLV anual (%%)' -13.05,.35 font 'bold,32'");*/
-gnuplot_cmd(h2,"set title 'LRC anual (%%)' offset -13.05,.35 font 'bold,32'");
+gnuplot_cmd(h2,"set title 'Annual LRC (%%)' offset -13.05,.35 font 'bold,32'");
 gnuplot_cmd(h2,"set border 3 lw 1.6");
 gnuplot_cmd(h2,"set xtics  1");
 gnuplot_cmd(h2,"set format x \" \"");

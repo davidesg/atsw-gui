@@ -1637,7 +1637,7 @@ static void forecast_latex_doc(int m, int L, real ***LP, real **sigma,
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{2}{c|}{LEVEL} & \\multicolumn{4}{c}{LOG RATE OF CHANGE} & \\multicolumn{1}{|c|}{}\\\\\n");
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{2}{c|}{} & \\multicolumn{4}{c}{} & \\multicolumn{1}{|c|}{}\\vspace{-.10in}\\\\ \\cline{2-7}\n");
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{}\\vspace{-.05in}\\\\\n");
-        fprintf(tex, "\\multicolumn{1}{|c|}{DATE} & \\multicolumn{1}{c|}{VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{%s} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ANUAL} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ERR}\\\\\n", pcol);
+        fprintf(tex, "\\multicolumn{1}{|c|}{DATE} & \\multicolumn{1}{c|}{VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{%s} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ANNUAL} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ERR}\\\\\n", pcol);
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)}\\\\\n");
         fprintf(tex, "\\hline \\\\\n");
         }

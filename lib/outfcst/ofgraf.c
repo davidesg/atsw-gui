@@ -62,7 +62,7 @@ FDFig *of_grafico( const OfSerie *S, double lam, int tiene_lam, int freq )
 
    fig = fp_forecast( y, b1, b2, err, L, sigma, freq, anio, per,
                       nivel ? "LEVEL"
-                            : ( tiene_lam && fabs( lam ) < 1e-8 ) ? "LRC anual (%)"
+                            : ( tiene_lam && fabs( lam ) < 1e-8 ) ? "Annual LRC (%)"
                                                                   : "Annual change" );
    free( y ); free( b1 ); free( b2 ); free( err );
    return fig;

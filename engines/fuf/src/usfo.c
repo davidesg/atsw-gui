@@ -387,8 +387,8 @@ if ( freq > 1 || boxlam >= 0.0 ){
           fprintf( outputv, " +----------------------------------------------------------------------------+\n" );
           fprintf( outputv, " |       |       LEVEL        |              VARIATION              |         |\n" );
           fprintf( outputv, " | DATE  +--------------------+-------------------------------------+   ERR   |\n" );
-          fprintf( outputv, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n" );
-          fprintf( outputv, " |       |           |        |  /MONT  |        |         |        |         |\n" );
+          fprintf( outputv, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n" );
+          fprintf( outputv, " |       |           |        | /MONTH  |        |         |        |         |\n" );
           fprintf( outputv, " +----------------------------------------------------------------------------+\n" );
 
        for ( i = nobs - L; i <= nobs; i++ )   /* Print data and errors:     */

@@ -489,7 +489,7 @@ int main( int argc, char **argv )
         gtk_text_buffer_get_bounds( b, &i0, &i1 );
         t = gtk_text_buffer_get_text( b, &i0, &i1, FALSE );
         check( contiene( t, "FORECAST REPORT" ) && contiene( t, "VARIABLE NAME: MINK" )
-               && contiene( t, "TRIMEST" ) && contiene( t, "La banda del 95 %" ),
+               && contiene( t, "QUARTER" ) && contiene( t, "La banda del 95 %" ),
                "la página enseña la tabla de fuf de cada serie, y la banda del 95 %", t );
         g_free( t );
     }
@@ -1005,7 +1005,7 @@ int main( int argc, char **argv )
 
             gtk_text_buffer_get_bounds( tb, &a0, &a1 );
             tx = gtk_text_buffer_get_text( tb, &a0, &a1, FALSE );
-            check( contiene( tx, "VARIABLE NAME: LRM" ) && contiene( tx, "TRIMEST" ) &&
+            check( contiene( tx, "VARIABLE NAME: LRM" ) && contiene( tx, "QUARTER" ) &&
                    contiene( tx, "La banda del 95 % del nivel" ),
                    "la tabla de fuf del VEC, y debajo la banda del nivel", tx );
             g_free( tx );

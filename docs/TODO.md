@@ -423,7 +423,7 @@ el mismo modelo.
   de fuf):
   - las cabeceras `FORECAST REPORT:`, `VARIABLE NAME:`, `FORECAST ORIGIN :` y
     `LEAD TIME FOR FORECASTING:`;
-  - las columnas DATE, LEVEL VALUE/STD, VARIATION TRIMEST·MONT/STD,
+  - las columnas DATE, LEVEL VALUE/STD, VARIATION QUARTER·MONTH/STD,
     ANUAL/STD y ERR, con cuatro decimales;
   - las H+1 últimas observaciones, con «-» en las d.t., y las H previsiones.
 

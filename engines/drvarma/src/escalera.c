@@ -2795,8 +2795,8 @@ static void write_fuf_report(FILE *out, Fc *fc, int L)
         fprintf(out, " +----------------------------------------------------------------------------+\n");
         fprintf(out, " |       |       LEVEL        |              VARIATION              |         |\n");
         fprintf(out, " | DATE  +--------------------+-------------------------------------+   ERR   |\n");
-        fprintf(out, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n");
-        fprintf(out, " |       |           |        |  /MONT  |        |         |        |         |\n");
+        fprintf(out, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n");
+        fprintf(out, " |       |           |        | /MONTH  |        |         |        |         |\n");
         fprintf(out, " +----------------------------------------------------------------------------+\n");
 
         for (obs = nb - L; obs <= nb; obs++) {

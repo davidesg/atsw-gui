@@ -7,6 +7,16 @@ publicación: `v*`.
 
 ## 0.14 — sin publicar
 
+### El banco de previsión, vuelto a medir tras BUG-68 (HOMOLOGATION §4y)
+
+- Con `q = 0` no se mueve ningún número. Con `q = 1` y la clase MA libre, el
+  VEC gana a su peldaño diagonal en 4/9, 4/9, 3/9 y 3/9 de los casos
+  (h = 1 a 4); con la evaluación anterior salía 6/9, 6/9, 6/9 y 5/9. Con
+  `-marow`, 1/9. El texto de §4t no se ha revisado.
+- `tools/forecast_vs_univariate.py` había dejado de medir: no encontraba el
+  tamaño de la muestra en el `.out`, saltaba los nueve casos e imprimía
+  «VEC wins 0/0». Arreglado, y la batería comprueba que encuentra sus casos.
+
 ### `-O g`: el origen del informe de previsión
 
 - El informe de `-f H` salía siempre del final de la muestra de estimación.

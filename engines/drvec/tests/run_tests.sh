@@ -2141,6 +2141,13 @@ run "$MM" 2 1 1 -case 2 -f 4 -O 5000
 grep -aq 'no forecast from that origin' "$TMP/case.out" \
     && ok "-O beyond the data says so in the .out" \
     || bad "-O beyond the data" "no explanation"
+#  La herramienta del banco (HOMOLOGATION.md 4t, 4y) tiene que ENCONTRAR sus
+#  casos: leia el tamano de la muestra de una linea del .out que ya no existe,
+#  los saltaba todos e imprimia «VEC wins 0/0» con codigo 0.
+if python3 tools/forecast_vs_univariate.py 2 0 2 0.75 2>/dev/null | grep -q 'VEC wins .* [0-9]*/9'; then
+    ok "the bank tool finds its nine cases"
+else bad "tools/forecast_vs_univariate.py" "it does not find the nine cases of the bank"; fi
+
 #  BUG-68: la evaluacion no puede ver nada posterior a cada origen. Cambiar
 #  SOLO el ultimo dato no mueve la prevision del origen 45, y esa prevision
 #  es la que el propio programa da desde el final de la ventana.

@@ -42,7 +42,11 @@ def run(inp, args):
     open(base + ".inp", "wb").write(open(os.path.join(ROOT, inp), "rb").read())
     subprocess.run([DRVEC, base, *args], capture_output=True, timeout=3600)
     t = open(base + ".out", encoding="latin-1", errors="replace").read()
-    n = re.search(r"\((\d+) of \d+ observations used\)", t)
+    # The .out's header says "Sample : N observations from ..."; the older "(N of M observations used)" is kept for an old binary. With
+    # neither, n was 0, every case fell under the 40-observation floor and the
+    # table came out empty without a word (HOMOLOGATION.md 4y).
+    n = (re.search(r"^Sample +: +(\d+) observations", t, re.M)
+         or re.search(r"\((\d+) of \d+ observations used\)", t))
     rows = re.findall(r"^ *(\d+) +(\S+) +([\-0-9.]+) +([\-0-9.]+) +([\-0-9.]+)$",
                       t.split("Rolling-origin")[-1], re.M) if "Rolling-origin" in t else []
     rmse = {}

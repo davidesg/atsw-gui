@@ -1956,8 +1956,8 @@ static void transfer_forecast(real *x, int npar, int L, real sigma2, FILE *out)
         fprintf(out, " +----------------------------------------------------------------------------+\n");
         fprintf(out, " |       |       LEVEL        |              VARIATION              |         |\n");
         fprintf(out, " | DATE  +--------------------+-------------------------------------+   ERR   |\n");
-        fprintf(out, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n");
-        fprintf(out, " |       |           |        |  /MONT  |        |         |        |         |\n");
+        fprintf(out, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n");
+        fprintf(out, " |       |           |        | /MONTH  |        |         |        |         |\n");
         fprintf(out, " +----------------------------------------------------------------------------+\n");
 
         /* Filas OBSERVADAS: las ultimas L+1 (origen incluido). */

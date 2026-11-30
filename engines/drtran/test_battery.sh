@@ -1123,8 +1123,8 @@ $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -0 -f 6 -o "$FR" >/dev/null 2
 # el reporte se emite con la cabecera y las columnas de fuf
 grep -q "FORECAST REPORT" "$FR" \
     && pass "emite el FORECAST REPORT" || fail "no emite el reporte de previsión"
-{ grep -q "LEVEL" "$FR" && grep -q "VARIATION" "$FR" && grep -q "TRIMEST" "$FR" \
-  && grep -q "ANUAL" "$FR" && grep -q "ERR" "$FR" \
+{ grep -q "LEVEL" "$FR" && grep -q "VARIATION" "$FR" && grep -q "QUARTER" "$FR" \
+  && grep -q "ANNUAL" "$FR" && grep -q "ERR" "$FR" \
   && grep -q "LEAD TIME FOR FORECASTING: 6" "$FR"; } \
     && pass "la tabla lleva las columnas NIVEL/VARIACIÓN(período,anual)/ERR" \
     || fail "faltan columnas del reporte a la fuf"

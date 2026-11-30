@@ -6803,8 +6803,8 @@ static void write_fuf_report(struct Tvarma *v, real **B2, int H, int raw_origin,
         fprintf(outputv, " +----------------------------------------------------------------------------+\n");
         fprintf(outputv, " |       |       LEVEL        |              VARIATION              |         |\n");
         fprintf(outputv, " | DATE  +--------------------+-------------------------------------+   ERR   |\n");
-        fprintf(outputv, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n");
-        fprintf(outputv, " |       |           |        |  /MONT  |        |         |        |         |\n");
+        fprintf(outputv, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n");
+        fprintf(outputv, " |       |           |        | /MONTH  |        |         |        |         |\n");
         fprintf(outputv, " +----------------------------------------------------------------------------+\n");
 
         /* the last H+1 observations */

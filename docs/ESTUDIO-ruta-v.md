@@ -1,280 +1,282 @@
-# Estudio: la ruta V (Tiao y Box) en la madre y en sim_gui
+# Estudio: la ruta V y la forma echelon en sim_gui, atsw-cli y la madre
 
-**Estado: decidido por el analista (19-nov-2026): las seis recomendaciones de
-§6, tal cual.** Escrito el 19-nov-2026. Pedido
-por el analista para el vídeo «SIM 2: Tiao y Box», y para decidir si cada
-escuela necesita su propia ventana. Parte de `DISENO-sim.md` (§0.3, §3.2, §8:
-la ruta V en la segunda versión) y lo aterriza con lo que se ha medido.
+**Estado: propuesta, 1-dic-2026, pendiente de decisión del analista (§6).**
+Sustituye al estudio del 19-nov-2026 (la versión anterior de este fichero),
+que diseñaba la ruta V antigua: especificaciones sin univariante, con lo
+propio a cero y el motor sin tocar. Esa ruta ya no es la ruta V (decisión del
+20-nov-2026; `docs/RELEVO-drvarma.md` §1).
 
-Nombres: la **ruta V** es Tiao y Box (1981), «el vector primero». **Box y Tiao
-(1977)** es el análisis canónico, que en sima es un paso opcional (N1b) de las
-dos rutas, útil sobre todo con series diferenciadas.
+Nombres: la **ruta V** es Tiao y Box (1981), «el vector primero». La **forma
+echelon** es la de Lütkepohl y Poskitt, con índices de Kronecker. **Box y
+Tiao (1977)** es el análisis canónico, fuera de este estudio.
 
 ---
 
 ## 0. Resumen
 
-1. **El motor ya sirve.** La escalera de drvarma C estima la ruta V con un
-   `.inp` de fue por serie (solo su transformación y un AR(p)/MA(q) propio
-   libre): con el horno de gas da lo mismo que sima, logL −2638.762693, los
-   parámetros a seis decimales y la LR 211.758 con 13 g.l. Lo único que fallaba
-   era `lib/prewhiten` con datos negativos (BUG-0001, arreglado en #196).
-2. **Lo que falta es todo lo de alrededor**: el alta del sistema desde las
-   series, las especificaciones que dependen de p y q, la identificación
-   sobre el vector (M(l), R_k, S_k), la vara de medir de N5 y los textos que
-   hoy dan por hecho un modelo univariante en cada fila.
-3. **Una ventana por escuela, no; un carril por caso, sí** (§3). Un solo
-   sim_gui donde el caso lleva su ruta y la ruta elige la página de
-   identificación y los textos; el resto (estimación, diagnosis, estructura,
-   previsión, IRF) se comparte. Es como lo hace sima (un protocolo, la ruta
-   como atributo de la sesión) y como sim_gui ya trata el VEC (la página
-   «R · Rango» solo aparece cuando toca). La forma echelon sería otro carril.
-4. **Seis fases** (§7). Las dos primeras bastan para estimar por la ruta V
-   desde la madre; el vídeo necesita además la M(l) en C (fase 3) y la vara
-   (fase 4).
+1. **El motor ya lo hace.** Desde #203–#224, drvarma C estima la ruta V y la
+   forma echelon **con los mismos `.pre` univariantes que la ruta U**. Los
+   univariantes pasan siempre primero por la puerta, en las dos rutas. Pasada
+   la puerta, la ruta V sustituye el ARMA regular de cada serie por un
+   AR(p)/MA(q) libre (`-route v`), y la forma echelon por un AR(n_i)/MA(n_i)
+   con índices (`-echelon`). El porte y sima hacen lo mismo.
+2. **Casi todo el plan viejo sobra.** No hacen falta especificaciones base,
+   entradas V en el caso, especificaciones por corrida en `work/` ni una vara
+   fijada al crear el caso. El caso de la madre es el mismo para las dos
+   rutas: las series y sus modelos US.
+3. **La ruta es una opción del modelo, como p y q** (§4.1). Se elige en la
+   página «4 · Modelo» de sim_gui, y la corrida la recuerda porque el motor
+   la escribe en la cabecera del `.out`. No cambia el esquema del proyecto. Un
+   mismo caso puede tener corridas U, V y echelon y compararlas, que es lo que
+   pide el contraste del factor de fila.
+4. **Lo que hay que hacer está en cuatro capas:**
+   - `lib/outvarma`, que hoy **lee mal** el `.out` de la ruta V;
+   - `lib/sistema`, que construye las órdenes y descarta los ceros propios;
+   - las páginas de sim_gui;
+   - atsw-cli y el MCP.
+
+   La madre no cambia.
+5. **Cinco fases** (§7). La primera arregla la lectura, que ya es un defecto
+   aunque nadie pida todavía la ruta V. El vídeo «SIM 2» puede grabarse al
+   acabar la fase 3.
 
 ---
 
-## 1. Cómo lo hace sima (Python)
+## 1. El motor hoy
 
-`sima-python/src/sima/mcp_server.py` (M), `raw.py` (R), `evidence.py` (E);
-la identificación es `drvarma-python/identification_mv.py` (IM).
+Detalle en `docs/RELEVO-drvarma.md` §2–§4 y `engines/drvarma/docs/USER_GUIDE.md`.
 
-| nodo | herramienta | en la ruta V |
+| para | opción |
+|---|---|
+| la ruta V por la puerta | `-route v` |
+| la forma echelon con índices dados | `-echelon n1,n2,…` (implica la V; órdenes `0 0`) |
+| elegir los índices | `-echelon search [-nmax N] [-criterion SC\|HQ]`: da la tabla y para, sin modelo |
+| el factor de fila | `-factortest` (V y echelon, cuando alguna fila tiene factores estacionales) |
+| ceros propios | `-zero "phi_X[B^k]"`, `"theta_X[B^k]"` (V y echelon) |
+| deterministas en el conjunto | `-det LISTA`, `-detbase file\|gate` |
+| arranque | `-start zero\|ols\|echelon` (por defecto `ols` con q = 0, `zero` con MA) |
+
+Medido en la batería de rutas: **un VAR por la ruta V funciona sin más**. **Un
+VARMA lleno con MA no está identificado** y acaba en el muro desde cualquier
+arranque; su camino es la forma echelon. Lo que la hace operativa es la
+búsqueda de índices, no el arranque.
+
+Con visón y rata almizclera por la ruta V (VAR(2), comprobado con el motor
+de main):
+- **la cabecera:** `Model : VARMA(2,0), route V: the whole matrix free, …` y
+  `Univariate ARMA : replaced by the vector's (route V)`;
+- **el bloque nuevo:** `ROUTE V: THE VECTOR FIRST`, con el ARMA univariante de
+  cada serie y las notas «… has a regular AR(6): this model, with p = 2, does
+  not contain it»;
+- **la tabla:** empieza por `phi_MUSKRAT[B^1]`… y sigue con `AR1[MUSKRAT<-MINK]`….
+
+## 2. Cómo lo hace sima
+
+sima (main, e1dafdf) recorre los mismos nodos en las dos rutas:
+
+- **N0:** la ruta se elige al cargar: `load_pre(route="V")`. Por defecto es la U.
+- **N1, la puerta:** es la misma en las dos rutas. Termina en un punto de
+  control, con el modelo de cada serie, su procedencia en art y la puerta.
+- **N2, en la ruta V:** `identify_matrices` sobre el vector:
+  - R_k(w), S_k (Yule-Walker) y la tabla por pasos de Tiao y Box, con los
+    símbolos de las autorregresiones parciales, M(l), su p y diag Σ;
+  - no hay método 2, que es la CCF de los residuos de la puerta, el de la
+    ruta U;
+  - si alguna opción lleva MA, ofrece `identify_echelon` (búsqueda de índices
+    por SC, con lo que elegiría HQ).
+- **N3:** `lag_order`: VAR(0..pmax) por MV exacta, con LR, AIC y BIC, y M(l)
+  al lado.
+- **N3+N4:** `estimate(p, q)` o `estimate(indices=…)`:
+  - cabecera de ruta V, con las notas del motor;
+  - la LR es **contra el mismo modelo sin términos cruzados**;
+  - el factor de fila se contrasta solo;
+  - con MA, dos arranques, y se queda el mejor.
+- **N4:** `simplify` pone a cero los coeficientes **cruzados y propios** con
+  |t| < 1. `structure` es igual que en la U.
+- **N5:** la vara son los univariantes en diagonal, reestimados en la misma
+  ventana: `p = q = 0`, `-diagcov`, ruta U.
+- **Deterministas:** sima no pasa `-det`, así que valen los del motor (fijos;
+  los de una serie recortada, de la puerta).
+
+Una cosa a no copiar: en la ruta V, el VAR(0) de `lag_order` es la diagonal
+univariante. El LR de VAR(0) a VAR(1) compara dos clases de parte propia.
+
+## 3. Dónde choca hoy el código de C
+
+| capa | sitio | qué pasa |
 |---|---|---|
-| N0r | `load_data` | la tabla en niveles; igual en las dos rutas |
-| N0c | `characterize` | λ, d, estacionalidad de cada serie con el motor de art; λ solo 0 o 1, y 1 obligatorio con datos ≤ 0; el analista corrige con `set` |
-| N0v | `write_specs` | `<S>_v.inp` por serie: transformación, armónicos libres a 0 si los hay, la media si d = D = 0 **sembrada con la media muestral** (sembrarla con 0 llevaba el AR a una raíz unitaria) y **sin ARMA**. Fija `route = "V"` en la sesión |
-| N1 | `run_gate` | el mismo cálculo; el texto dice que la puerta **solo certifica el reparto**: la diagonal es ruido blanco (o paseo aleatorio con d = 1), no un modelo que batir |
-| N1b | `canonical_analysis` | sobre los niveles transformados (sin diferencias regulares); se ofrece si hay ≥ 2 series diferenciadas. En el gas no se usó (d = 0) |
-| N2 | `identify_matrices` | R_k(w), S_k (Yule-Walker), S_k(q) de Alavi y la **autorregresión por pasos con M(l)**; sin el método 2 (no hay univariantes que preblanquear). `identify_cross` no tiene rama V |
-| N3 | `estimate` | genera a demanda `<S>_v_p{p}q{q}[_z…].inp` con el AR(p)/MA(q) propio libre; la LR es «contra el mismo modelo sin términos cruzados» (su BUG-0002), no contra los univariantes. No escribe `.pre` del sistema |
-| N4s | `simplify` | también los coeficientes **propios** `phi_S[B^k]`, `theta_S[B^k]`; los ceros propios van como filas `0.000000  0` en un fichero con sufijo `_zar4.5.6` |
-| N4t | `structure` | igual que en U; si es una red, ofrece mtram con los `.pre` de la vara |
-| N5 | `evaluate` | la **vara de medir**: los univariantes del analista si los da; si no, los construye la primera vez (`build_univariate`, el primer candidato de art estimado con fue: `<S>_u.inp/.pre`, `yardstick.json`). Compara RMSE por serie y horizonte |
-| N6 | `forecast`, IRF, FEVD | sin rama V |
+| `lib/outvarma` | `outvarma.c:473-476` | p y q salen de `p=`. La cabecera de la V y la de echelon no lo llevan: **p = q = 0 sin aviso**. Lo heredan `modelo_del_out` (`gui/sim/src/estima.c:56-64`), `varma_de_corrida` (atsw-cli `main.c` ~3098), simplificar, estructura y toda reejecución |
+| `lib/outvarma` | `lee_params` (179-206) | nombres con `%63s`: uno con espacio (`w0_IPC[step 8 1990]`, con `-det`) se corta. Por comprobar con un `.out` real |
+| `lib/outvarma` | — | no lee `Zero coefficients:`, la ruta, los índices, `Start of the cross terms`, el bloque de la ruta V, el del factor de fila ni la tabla de la búsqueda de índices |
+| `lib/sistema` | `SisModelo` (`sistema.h:123-144`) | no tiene campos para ruta, índices, arranque, `-det` ni `-factortest` |
+| `lib/sistema` | `sis_orden_modelo` (`sistema.c:373-411`) | presupuesto fijo de `n + 18` argumentos; los llamantes reservan `SIS_MAX_SER+32` |
+| `lib/sistema` | `sis_ceros_validos` (451-474) | solo deja `AR\|MA k[A<-B]` con k ≥ 1 y el par enlazado: **tira en silencio** `phi_X[B^k]`, `theta_X[B^k]` y `AR0[..]` |
+| `lib/sistema` | `sis_parametros_cruzados` (`sistema.h:195`) | cuenta (p+q)×enlaces; en la V lo propio también es libre |
+| sim_gui | `identifica.c:56-178` | solo la CCF de los residuos de la puerta (el método de la U); no hay M(l), S_k ni búsqueda de índices |
+| sim_gui | `pagina.c:93-135` (`lado`) | dibuja lo propio con el `.pre`: en la V la ecuación sale mal. `AR0` no se dibuja |
+| sim_gui | `estructura.c:34-40` y atsw-cli `es_cruzado` (~3086) | simplificar solo toca lo cruzado |
+| sim_gui y atsw-cli | `diagnosis.c:64-69`, atsw-cli 3048-3050 | presentan la LR como «mejora a los univariantes»; en la V es contra el mismo modelo sin cruzados |
+| sim_gui | `prevision.c:167` | la vara pone p = q = 0 y diagcov; tiene que quitar además la ruta y los índices |
+| atsw-cli | `caso_estima_sis` (2900), banderas 3958-3975 | ni `--ruta` ni `--echelon`; la búsqueda de índices no existe |
+| MCP atsw-sis | `sis.py` 171-318 | sin parámetro de ruta |
+| la madre | `gui/atsw` | no lanza drvarma (solo crea casos y abre sim_gui): **no cambia** |
 
-**La M(l)** (IM:234, `stepwise_ar`): para l = 1…L, con L = max(1, min(K,
-n/(3m))), un AR(l) por MCO **con constante** sobre la muestra común t = L+1…n;
-M(l) = −(N − ½ − l·m)·ln(|S(l)|/|S(l−1)|), N = n − L − 1, χ²(m²). La tabla:
-los símbolos +/−/. de Φ_l (|t| > 2), M(l), p, y la diagonal de Σ(l). Son
-unas 75 líneas; R_k, S_k y S_k(q), otras 60. Solo usan numpy y la cola de la
-χ²; el canónico, además, un problema de autovalores generalizado.
+## 4. El diseño
 
-**Las cifras del gas** (`examples/tiao_box/out`), que serán la prueba del C:
+### 4.1 La ruta vive en el modelo, no en el caso
 
-- M(l), l = 1…11: 1649.7, 665.1, 31.7, 22.5, 5.6, 12.8, 1.8, 8.0, 3.7, 1.0,
-  4.0 (4 g.l.): orden 6 con un hueco en 5; S_k corta en 4.
-- VAR(6): logL −2638.762693, 28 parámetros, LR 211.758 (13 g.l.), Hosking
-  Q(8) = 10.16.
-- Estructura: CO2 → gas, LR 6.01 (6 g.l., p = .42): **sin realimentación**;
-  el gas entra en el CO2 con un retardo de 3.
-- El AR(6) restringido de Tiao y Box (13 ceros, propios y cruzados): logL
-  −2647.479824; el AR(3) del gas 1.968, −1.364, 0.339; el retardo
-  AR3[CO2<-gas] = −0.534.
-- Evaluación contra los univariantes (estimando con 200, H = 3): gana en las
-  6 casillas; en el CO2 el RMSE baja a 0.61–0.76 del univariante.
+El estudio del 19-nov puso la ruta en el caso (un carril por caso) porque las
+entradas eran distintas: `.pre` en la U, especificaciones en la V. Ya no lo
+son. La puerta, el caso y la vara son los mismos, y lo único que cambia es
+qué se estima. Por eso:
 
-**Tres cosas de sima que conviene saber** (para su propia sesión, no se tocan
-desde aquí): N0v no está en la lista de nodos del guion y sale sin etiqueta;
-el guion de N2 anota los cortes fuera de la diagonal aunque la ruta sea V; y
-las salidas guardadas del ejemplo (`out/08`, `10`, `12`, `15`) son de
-versiones anteriores, con la etiqueta vieja de la LR.
+- **`SisModelo`** gana `ruta` (`U`, `V` o `E`), `indices[]`, `arranque`,
+  `det`/`detbase` y `factortest`.
+- **`sis_orden_modelo`** escribe `-route v`, `-echelon …`, `-start …`, `-det …`
+  y `-factortest`.
+  - El factor de fila se pide solo cuando alguna serie tiene factores
+    estacionales y la ruta es V o E, como en sima.
+- **La corrida se recuerda por su `.out`**, como hoy p y q: `lib/outvarma` lee
+  la ruta y los índices de la cabecera. No cambia el YAML del proyecto.
+- **El carril del 19-nov sigue valiendo dentro de la ventana.** La ruta
+  elegida en «4 · Modelo» decide qué enseña «3 · Identificación» y los
+  textos de la LR. Así se puede pasar de la V a la U en el mismo caso para
+  comparar, que es lo que recomienda el contraste del factor de fila.
 
----
+### 4.2 `lib/outvarma` (fase 1)
 
-## 2. Qué hay hoy en C y dónde choca la ruta V
+- **La cabecera:**
+  - `VARMA(p,q), route V` da p, q y ruta V;
+  - `echelon form, Kronecker indices 1,0` da los índices, ruta E y p = q = max;
+  - la de siempre, ruta U.
+- **`Zero coefficients:`** a una lista. Hoy `varma_de_corrida` la lee cruda y
+  `modelo_del_out` ni la restituye.
+- **Nombres con espacios** en la tabla de parámetros: leer hasta la columna
+  numérica, no con `%63s`.
+- **Lo nuevo que se enseña:**
+  - `Start of the cross terms`;
+  - las notas del bloque de la ruta V;
+  - la línea `row factor: LR = … df = … p-value = …`;
+  - la tabla de `-echelon search` y su `Chosen by SC: … (by HQ: …)`.
+- **Un `.out` de búsqueda** se reconoce como tal, no como «corrida sin
+  resultado».
+- **Pruebas:** en `lib/outvarma/run_test.sh`, con ejecuciones reales del motor:
+  - ruta V;
+  - echelon;
+  - búsqueda de índices;
+  - factor de fila, con una serie estacional.
 
-**El alta.** «SIM ▸ Nuevo sistema…» (`gui/atsw/src/casos_gui.c`) es un diálogo
-con una fila por serie y un desplegable de modelos; la ruta U es la entrada
-`@partida`. Al aceptar: el `.pre` de cada entrada, la ventana común, el
-**sha256 del `.pre`** y `pr_caso_add`. En el manifiesto (`lib/proyecto`),
-`PrEntrada` es {serie, modelo, sha} y `entradas_validas` exige que cada
-entrada sea un modelo de la lista US. **No hay marca de ruta.** atsw-cli
-`caso-nuevo` exige el `.pre` («un caso entra con su .pre»).
+### 4.3 `lib/sistema` (fase 1)
 
-**sim_gui ya lee `.inp`** (`lib/sistema`, `SisSerie.es_pre`), y las órdenes de
-drvarma se arman en `sis_orden_puerta` y `sis_orden_modelo`. Pero:
+- **Los campos nuevos** y su orden, con un presupuesto de argumentos que
+  dependa de lo que se pase.
+- **`sis_ceros_validos`** acepta `phi_X[B^k]` y `theta_X[B^k]` en la V y en E
+  (k ≤ p o q, o ≤ n_i), y `AR0[A<-B]` en E.
+- **`sis_parametros_cruzados`** cuenta lo libre según la ruta, o se renombra a
+  `sis_parametros_libres`.
+- **Una función `sis_modelo_vara`** que da el modelo de la vara (diagonal, ruta
+  U, sin índices) para `prevision.c`.
 
-| sitio | qué supone | en la ruta V |
-|---|---|---|
-| `puerta.c:242-258, 306-310` | «reproduce los univariantes»; «no es un óptimo… estímalo en fue» | todas las series saldrían «no es un óptimo» con un consejo equivocado |
-| `identifica.c:239, 278-285` | la CCF de los residuos univariantes | en V hace falta la M(l) y las R_k del vector |
-| `modelo.c`, `estructura.c` | los ceros son cruzados (`-zero` rechaza los propios en `escalera.c:1667-1700`) | en V se simplifican también los propios |
-| `estima.c:379`, `diagnosis.c:64-73`, `escalera.c:1964` | «LR contra los univariantes» | es contra el mismo modelo sin cruzados |
-| `prevision.c:154-167, 903-908` | el patrón es el diagonal de los mismos ficheros | en V el patrón tiene que salir de otros ficheros: los univariantes |
-| `pagina.c:5-8` | la diagonal es el modelo de fue de la serie | en V es una fila del sistema |
-| `casos_gui.c:252` (`clase_caso`) | VARMA o VEC | no distingue U de V |
-| `sis.py` (asistente) | `load_pre` de modelos estimados | no hay `write_specs` |
+### 4.4 La identificación de la ruta V (fase 3)
 
-Y una tensión de fondo: **en V las especificaciones dependen de p y q**, y
-hoy cambiar un fichero de entrada cambia su sha y obliga a otro caso.
+La página «3 · Identificación» con la ruta V elegida enseña, como sima:
 
----
+1. **La tabla de órdenes del VAR por MV exacta:** VAR(1..pmax) con LR, AIC y
+   BIC. Son ejecuciones del motor, una por p, que se lanzan como trabajos de
+   `lib/trabajo`. No hace falta código nuevo de cálculo.
+   - Recomendación: el VAR(0) de la tabla en la V **no** es la diagonal
+     univariante (§2). La tabla empieza en VAR(1) y la diagonal se cita
+     aparte.
+2. **M(l), R_k(w) y S_k de Tiao y Box:** mínimos cuadrados sobre las series
+   estacionarias de la puerta.
+   - Es cálculo nuevo en C, `lib/idvector` (la decisión 5 del 19-nov sigue
+     en pie), con sima/drvarma-python como oráculo.
+   - No es un motor: no cae bajo la regla de los motores, pero sí lleva
+     batería contra el oráculo.
+   - Puede ir después de 1 si el vídeo no lo necesita.
+3. **Si hay MA, la búsqueda de índices:** el botón «Buscar índices» ejecuta
+   `-echelon search`. La tabla y la elección por SC/HQ salen de `lib/outvarma`
+   (4.2), y «Usar estos índices» los lleva a «4 · Modelo».
 
-## 3. ¿Una ventana por escuela?
+La página de la ruta U no cambia.
 
-| | qué es | a favor | en contra |
-|---|---|---|---|
-| **A. Una sim_gui que se adapta** | el caso lleva su ruta; las páginas cambian textos | un solo programa | las páginas se llenan de `if (ruta == V)` |
-| **B. Una ventana por escuela** (`sim_ja`, `sim_tb`, …) | cada escuela su programa | cada vídeo, su ventana | siete páginas duplicadas, o una librería de páginas que ya es la opción C; el analista tiene que saber cuál abrir |
-| **C. Un programa, un carril por caso** | el caso lleva su ruta; la ruta elige **qué módulo** ocupa cada página que difiere, y el título y la presentación dicen la escuela | lo que difiere se escribe aparte y lo común se comparte; cada escuela tiene su recorrido y su vídeo | hay que separar bien la interfaz entre páginas |
+### 4.5 Estimación, diagnosis, simplificar y «Ver modelo» (fase 2)
 
-**Cuánto difiere cada página entre U y V:**
+- **La LR, según la ruta:**
+  - U: «frente a los univariantes»;
+  - V y E: «frente al mismo modelo sin términos cruzados».
+- **Lo que se enseña de la ruta V:** las notas del bloque (un orden por debajo
+  del univariante) y el factor de fila con su lectura (p ≥ 0,05: el factor
+  vale; si no, comparar con la U).
+- **Simplificar** en la V y en E toca también lo propio (|t| < 1, como sima),
+  en sim_gui y en atsw-cli.
+- **«Ver modelo»:** en la V y en E lo propio sale de la tabla del `.out` (los
+  `phi_X[B^k]` y `theta_X[B^k]`), no del `.pre`.
+  - Los factores estacionales del `.pre` multiplican la fila.
+  - En E se dibuja también `AR0`.
+- **La reejecución** (`modelo_del_out`) restituye también los ceros, la ruta y
+  los índices. Hoy pierde los ceros: un defecto aparte, que se arregla aquí.
 
-| página | U (Jenkins y Alavi) | V (Tiao y Box) | ¿módulo propio? |
-|---|---|---|---|
-| 1 · Series | series y sus modelos | series y su transformación | no: textos |
-| 2 · Puerta | la puerta es una prueba: reproduce los univariantes | solo certifica el reparto | no: textos |
-| 3 · Identificación | CCF de residuos univariantes, enlaces | M(l), R_k, S_k (y el canónico) | **sí** |
-| 4 · Modelo | p, q cruzados, enlaces, ceros cruzados | p, q del vector, ceros propios y cruzados | en parte |
-| 5 · Estimación | igual | igual | no |
-| 6 · Diagnosis | LR contra los univariantes | LR contra el modelo sin cruzados; simplificar también los propios | no: textos y una opción |
-| 7 · Previsión | vara = el diagonal | vara = los univariantes, otros ficheros | no: de dónde sale la vara |
+### 4.6 Previsión, evaluación e IRF
 
-Solo la identificación es otra cosa. **Recomendación: C.** Es la decisión de
-sima (un protocolo, la ruta como atributo) y la de sim_gui con el VEC (la
-página R aparece solo con series I(1)). La ventana dice la escuela en el
-título («SIM · Tiao y Box: C3») y en la presentación de la página 3, así que
-cada vídeo enseña su carril. La forma echelon, cuando haya motor, sería un
-tercer carril: su identificación (los índices de Kronecker) y su página 4
-(índices en vez de p y q).
+No cambian. La vara es la diagonal de la ruta U, reestimada en la ventana
+(§4.3, `sis_modelo_vara`). La IRF y la FEVD salen del `.out` como hoy.
 
----
+### 4.7 atsw-cli y el MCP (fase 4)
 
-## 4. El diseño propuesto para la ruta V
+- **atsw-cli:**
+  - `caso-estima --ruta U|V --echelon 1,0 --arranque ols|zero|echelon`;
+  - `caso-indices` (la búsqueda);
+  - `caso-simplifica` con ceros propios en la V y en E.
+- **atsw-sis:** `estimate(route=, indices=, start=)` e `identify_echelon`, con
+  los nombres de sima (memoria «MCP con nombres de Python»).
+- **Pruebas:** la sección SIM de `gui/atsw-cli/tests/run_tests.sh` y
+  `mcp/atsw_mcp/tests/sis.py`.
 
-### 4.1 El caso: la ruta en el manifiesto y las especificaciones en el caso
+### 4.8 Lo que se deja fuera
 
-- `PrCaso` gana un campo **`ruta`** (`U` por defecto; `V`). Un manifiesto
-  viejo, sin el campo, es U: no cambia nada de lo que hay.
-- En la ruta V, cada `PrEntrada` es **{serie, muestra, especificación, sha}**:
-  no apunta a un modelo de la lista US, sino a `_casos/Cn/espec/<S>.inp`, la
-  **especificación base** (transformación, armónicos, media sembrada con la
-  media muestral, **sin ARMA**). El sha es el de ese fichero. Es lo que pide
-  `DISENO-sim.md` §8: «los ficheros viven en el sistema, no en la lista US».
-  `entradas_validas` gana la rama V.
-- **Las especificaciones de cada corrida** (con su AR(p)/MA(q) propio y sus
-  ceros propios) las escribe la corrida en `work/<C>_<cNN>_<S>.inp`, a partir
-  de la base. Así **cambiar p no crea otro caso**: es otra corrida, con su
-  padre en el linaje, como hoy. Y los ceros propios no necesitan `-zero`: van
-  como coeficientes fijos (`0  0`) en esos ficheros, como hace sima, y el
-  motor no se toca. Comprobado con el gas: φ₄, φ₅ y φ₆ fijos a 0 en su
-  fichero, la escalera estima 25 parámetros en vez de 28 y los deja en 0.
-
-### 4.2 La puerta, con la base
-
-La puerta se pasa con las **especificaciones base, sin ARMA**: la diagonal es
-ruido blanco (o paseo aleatorio), la puerta certifica el reparto, y sus
-residuos son las series estacionarias centradas, que es lo que lee la
-identificación. Es la elección de sima, y resuelve la tensión que vio el
-estudio de sim_gui: si la puerta se pasara con el AR(p) propio, las CCF serían
-de los residuos de un AR(p) que nadie ha elegido. La página 2 lo dice: «En la
-ruta V la puerta no es una prueba de modelos: comprueba que el sistema lee
-cada serie como fue». Que salga «no es un óptimo» en los armónicos sembrados
-a 0 es normal y no lleva el consejo de «estímalo en fue».
-
-### 4.3 La identificación en C (página 3 del carril V)
-
-Una librería nueva, **`lib/idvector`**, con el oráculo en drvarma-python
-(`identification_mv.py`):
-
-- R_k(w) con los errores de Bartlett y los símbolos +/−/.;
-- S_k por Yule-Walker y S_k(q) de Alavi (las matrices de correlación parcial
-  de Jenkins y Alavi: sirven también al carril U, que hoy solo tiene la CCF);
-- la autorregresión por pasos con M(l), la tabla de Tiao y Box;
-- (fase 6) el análisis canónico, con `gsl_eigen_gensymm`; drvarma ya enlaza
-  GSL.
-
-Prueba: las cifras del gas (M(l) = 1649.7, 665.1, 31.7…) y las de los
-ejemplos de sima, contra el porte. La página propone p (el último M(l)
-significativo, y el corte de S_k si es distinto) y pasa a la página 4, como
-hoy «Al modelo». Sin ESCC (Tiao y Tsay 1983) ni modelos de componentes
-escalares: tampoco están en sima.
-
-### 4.4 La vara de medir (N5)
-
-En V el patrón son **modelos univariantes** de cada serie, con la misma
-transformación que su especificación. Por orden:
-
-1. el **elegido** de la lista US de la serie, si su λ, d y D coinciden con la
-   especificación;
-2. si no, un **modelo de partida** de `lib/partida` (`pt_construye`, la ruta U
-   de hoy), marcado «sin revisar», que queda en la lista US como cualquier
-   otro.
-
-Se fija al dar de alta el caso (el diálogo lo enseña: «la vara de C3:
-CO2/m02, gas/m01») y queda en el manifiesto del caso, con sus sha. La página
-7 compara contra ellos con la misma ventana.
-
-### 4.5 El alta en la madre
-
-«SIM ▸ Nuevo sistema…» gana la elección de ruta, que el diseño llamaba la
-tercera pestaña: «Con sus modelos (Jenkins y Alavi)» / «El vector primero
-(Tiao y Box)». En la V, por serie: λ, d, D o armónicos, propuestos por
-`lib/partida` (`pt_lambda`, `pt_d`, los armónicos) y editables, como el
-`set` de sima; con datos ≤ 0, λ = 1 sin opción. Y la vara (§4.4).
-
-### 4.6 Textos
-
-La LR en V: «contra el mismo modelo sin términos cruzados»; los univariantes
-llegan en la previsión. Se cambia en sim_gui (`estima.c`, `diagnosis.c`), no
-en el motor: el `.out` de drvarma sigue diciendo «against the univariates» en
-las dos rutas, y la ventana lo traduce según la ruta. Si se quiere arreglar
-también en el `.out`, es un cambio de motor con su BUG, aparte.
-
-### 4.7 atsw-cli y el asistente
-
-- `atsw-cli proyecto caso-nuevo --ruta V SERIE... [--lambda S=0] [--d S=1]`
-  escribe las bases y la vara; `caso-puerta`, `caso-estima` (que escribe las
-  especificaciones de la corrida), `caso-simplifica` (con los propios en V) y
-  `caso-estructura` aceptan el caso V.
-- `atsw-sis` gana `write_specs` (el nombre de sima) y, con la fase 3,
-  `identify_matrices`; las instrucciones, el carril V. Las herramientas del
-  asistente son las mismas órdenes que la ventana.
-
----
+- **`-det`/`-detbase`:** los deterministas quedan como en sima (los valores
+  por defecto del motor). Se añaden al modelo en 4.1, pero sin control en la
+  GUI hasta que haga falta.
+- **`cross="residual"`:** solo en el porte.
+- **El análisis canónico:** aparte.
+- **La ruta V antigua:** especificaciones sin univariante; el motor las acepta
+  con aviso y la GUI no las ofrece.
 
 ## 5. Lo que no cambia
 
-- **El motor.** drvarma C no se toca: la ruta V cabe en la escalera tal cual
-  (§0). Los ceros propios van en los ficheros, no en `-zero`.
-- La estimación, la diagnosis, la estructura, la previsión, la IRF y el
-  linaje de corridas.
-- Los casos U que ya existen.
+La madre, el alta de casos, la puerta, la página del rango y el VEC, la
+previsión, la evaluación, la IRF, el proyecto en disco y los modelos US.
 
----
+## 6. Decisiones
 
-## 6. Decisiones (aceptadas por el analista el 19-nov-2026)
-
-1. **Carril por caso (C) frente a una ventana por escuela (B).** El estudio
-   recomienda C.
-2. **La puerta con la base sin ARMA** (§4.2), como sima.
-3. **Las especificaciones de cada corrida en `work/`**, para que cambiar p no
-   cree otro caso (§4.1).
-4. **La vara fijada al dar de alta**, del elegido o de un modelo de partida
-   (§4.4); sima la construye perezosamente en N5.
-5. **La M(l), R_k y S_k en C** (`lib/idvector`), con drvarma-python de
-   oráculo. Las S_k también para el carril U.
-6. **El canónico, aparte** (fase 6): el vídeo del gas no lo necesita (d = 0).
-
----
+1. **La ruta como opción del modelo**, elegida en «4 · Modelo» y recordada en
+   el `.out`, sin campo en el caso (§4.1). Sustituye la decisión 1 del 19-nov,
+   el carril por caso.
+2. **La forma echelon como tercera ruta** en el mismo selector, con la
+   búsqueda de índices en «3 · Identificación».
+3. **El VAR(0) de la tabla de órdenes en la V:** fuera de la tabla, que
+   empieza en VAR(1) (§4.4).
+4. **M(l), R_k y S_k en C** (`lib/idvector`), con sima como oráculo, en la
+   fase 3. Alternativa: la tabla de órdenes por MV exacta basta para el
+   vídeo, y M(l) espera.
+5. **Simplificar en la V y en E incluye lo propio**, como sima.
+6. **Sin control de deterministas en la GUI** por ahora (§4.8).
 
 ## 7. Fases, cada una en su PR
 
-| fase | qué | para |
-|---|---|---|
-| 1 | `lib/proyecto`: el campo `ruta`, las entradas V y sus sha; `lib/partida`: la especificación base; atsw-cli `caso-nuevo --ruta V`, `caso-puerta` y `caso-estima` con las especificaciones por corrida. Prueba: el gas, logL −2638.762693 | estimar por la ruta V sin ventana |
-| 2 | La madre: la elección de ruta en «Nuevo sistema…» y la clase del caso; sim_gui: el carril (título, puerta, textos de la LR, simplificar los propios, Ver modelo) | estimar por la ruta V en las ventanas |
-| 3 | `lib/idvector` (R_k, S_k, M(l)) y la página 3 del carril V; las S_k también en el U | identificar por la ruta V |
-| 4 | La vara: el alta la fija, la página 7 compara contra ella | evaluar por la ruta V |
-| 5 | `atsw-sis`: `write_specs`, `identify_matrices`, el carril V en las instrucciones | el asistente |
-| 6 | El análisis canónico (Box y Tiao 1977) | series diferenciadas |
+1. **`lib/outvarma` y `lib/sistema`** (§4.2, §4.3): leer bien la cabecera de
+   la V y de E, los ceros, el factor de fila y la búsqueda; las órdenes nuevas
+   y los ceros propios. Arregla además los ceros perdidos al reejecutar. Con
+   pruebas reales del motor.
+2. **sim_gui, estimar por la V y por E**: el selector en «4 · Modelo», los
+   textos de la LR, las notas, el factor de fila, simplificar con lo propio y
+   «Ver modelo».
+3. **sim_gui, identificar por la V**: la tabla de órdenes por MV, M(l)/R_k/S_k
+   (`lib/idvector`) y la búsqueda de índices. **Después, el vídeo «SIM 2: Tiao
+   y Box»** con el horno de gas (los datos van a `ATSW/Ejemplos`).
+4. **atsw-cli y atsw-sis.**
+5. **El vídeo «SIM 3»:** la forma echelon (visón y rata almizclera, o la
+   harina de la batería).
 
-El vídeo «SIM 2: Tiao y Box» se graba al acabar la fase 4, con el horno de
-gas, siguiendo el ejemplo `tiao_box` de sima: las especificaciones, la puerta,
-la M(l) (orden 6), el VAR(6), la estructura (el gas entra en el CO2 con un
-retardo de 3, sin realimentación), el AR(6) restringido y la evaluación contra
-los univariantes. Los datos del gas, la serie J de Box y Jenkins, tendrían
-que entrar en los ejemplos de ATSW (Ayuda ▸ Ejemplos), como los de Jenkins y
-Alavi.
+Cada fase con `make check` entero y CI verde en las tres plataformas.

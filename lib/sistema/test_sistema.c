@@ -49,6 +49,13 @@ int main( int argc, char **argv )
    ok( !strcmp( a, "1/1851" ) && !strcmp( b, "1/1911" ) && v.nobs == 61, "la de drvarma: 1/1851 - 1/1911, 61" );
    ok( v.recorta[0] == 0 && v.recorta[1] == 1, "MINK pierde una, MUSKRAT ninguna" );
    ok( sis_diferenciadas( &s ) == 1, "una serie diferenciada" );
+   ok( !s.s[0].factor_fila && !sis_hay_factor_fila( &s ), "anuales: sin factor de fila" );
+   if ( argc > 3 ) {   /* argv[3]: un .pre mensual con factor anual (IPI_m07) */
+      Sistema f;
+      memset( &f, 0, sizeof f );
+      ok( sis_anade( &f, argv[3], why, sizeof why ) == 0 && f.s[0].factor_fila && sis_hay_factor_fila( &f ),
+          "IPI_m07: con factor anual, factor de fila" );
+   }
    k = sis_orden_puerta( &s, "puerta", av, 32 );
    ok( k == 7 && !strcmp( av[2], "0" ) && !strcmp( av[4], "-diagcov" ) && !strcmp( av[6], "puerta" ),
        "la orden de la puerta: A B 0 0 -diagcov -o puerta" );

@@ -57,11 +57,80 @@ static GtkWidget *con_scroll( GtkWidget *w )
     return sw;
 }
 
+/* Una nota del bloque de la ruta V, en castellano: «MUSKRAT's univariate
+ * model has a regular AR(6): this model, with p = 2, does not contain
+ * it.» Si no tiene esa forma, tal cual la escribe el motor.             */
+static void nota_ruta( GString *g, const char *t )
+{
+    char ser[128], op[8], con[64];
+    int o;
+    if (sscanf( t, "%127[^']'s univariate model has a regular %7[A-Z](%d): this model, with %63[^,],",
+                ser, op, &o, con ) == 4) {
+        const char *c = con;
+        if (!strncmp( c, "its index", 9 )) c += 9;
+        g_string_append_printf( g, " El univariante de %s tiene un %s(%d) regular, y este modelo, con %s%s, "
+                                "no lo contiene.", ser, op, o, c == con ? "" : "su índice", c );
+    } else
+        g_string_append_printf( g, " %s", t );
+}
+
+/* LA RUTA V Y LA FORMA ECHELON: las notas del motor (un orden por debajo
+ * del de un univariante) y el factor de fila, con su lectura.            */
+static void ruta( Sim *m, const VarmaOut *v )
+{
+    PagDiag *D = &m->pd;
+    GString *g;
+    int k;
+
+    if (v->ruta != 'V' && v->ruta != 'E') {
+        gtk_label_set_text( GTK_LABEL(D->ver_ruta), "" );
+        gtk_label_set_text( GTK_LABEL(D->ver_factor), "" );
+        return;
+    }
+    g = g_string_new( NULL );
+    if (v->ruta == 'E') {
+        g_string_append( g, "Forma echelon, índices " );
+        for (k = 0; k < v->nindices; k++) g_string_append_printf( g, "%s%d", k ? "," : "", v->indices[k] );
+        g_string_append( g, " (por la ruta V)." );
+    } else
+        g_string_append_printf( g, "Ruta V: un AR(%d)/MA(%d) libre en lugar del ARMA regular de cada "
+                                "serie.", v->p, v->q );
+    for (k = 0; k < v->nnotas_ruta; k++) nota_ruta( g, v->notas_ruta[k] );
+    sim_veredicto( D->ver_ruta, v->nnotas_ruta ? SIM_AMBAR : SIM_VERDE, "%s", g->str );
+    g_string_free( g, TRUE );
+
+    if (v->factor == 1)
+        sim_veredicto( D->ver_factor, v->factor_p >= 0.05 ? SIM_VERDE : SIM_AMBAR,
+                       "El factor de fila: LR = %.4g con %d gl, p = %.4f%s. %s", v->factor_lr,
+                       v->factor_df, v->factor_p,
+                       v->factor_cota ? " (cota inferior: el modelo sin el factor no certificó un "
+                                        "óptimo)" : "",
+                       v->factor_p >= 0.05 ? "Multiplicar cada fila por el factor anual de su serie "
+                                             "es una restricción que los datos aceptan."
+                                           : "Los datos rechazan el factor de fila: compara con la "
+                                             "ruta U, que no lo impone." );
+    else if (v->factor == 2)
+        sim_veredicto( D->ver_factor, SIM_VERDE, "Ninguna serie lleva factores anuales: no hay factor "
+                       "de fila que contrastar." );
+    else
+        gtk_label_set_text( GTK_LABEL(D->ver_factor), "" );
+}
+
 static void ajuste( Sim *m, const VarmaOut *v )
 {
     PagDiag *D = &m->pd;
 
-    if (v->tiene_lr)
+    /* LA LR SEGUN LA RUTA: en la U, contra los univariantes; en la V y en
+       E, contra el mismo modelo sin cruzados (los univariantes son la vara,
+       y se comparan fuera de muestra, en «Previsión»).                  */
+    if (v->tiene_lr && v->lr_sin_cruzados)
+        sim_veredicto( D->ver_lr, v->lr_p < 0.05 ? SIM_VERDE : SIM_AMBAR,
+                       "Contra el mismo modelo sin términos cruzados (ruta V; no contra los "
+                       "univariantes, que son la vara): logL %.6f frente a %.6f, LR = %.4g con %d gl, "
+                       "p = %.4f. %s", v->lr_logl_full, v->lr_logl_diag, v->lr, v->lr_df, v->lr_p,
+                       v->lr_p < 0.05 ? "Los cruzados aportan: las series se explican unas a otras."
+                                      : "Los cruzados NO aportan de forma significativa: sobran." );
+    else if (v->tiene_lr)
         sim_veredicto( D->ver_lr, v->lr_p < 0.05 ? SIM_VERDE : SIM_AMBAR,
                        "Contra los univariantes (el sistema diagonal): logL %.6f frente a %.6f, "
                        "LR = %.4g con %d gl, p = %.4f. %s", v->lr_logl_full, v->lr_logl_diag,
@@ -71,6 +140,8 @@ static void ajuste( Sim *m, const VarmaOut *v )
                                         "univariantes bastan, o sobran enlaces." );
     else
         sim_veredicto( D->ver_lr, SIM_AMBAR, "Sin LR: el modelo no tiene dinámica cruzada que contrastar." );
+
+    ruta( m, v );
 
     if (v->optim == OV_OPT_PARED_MA)
         sim_veredicto( D->ver_optim, SIM_AMBAR, "El optimizador se paró en la pared MA (%d de %d raíces): "
@@ -375,7 +446,10 @@ GtkWidget *diagnosis_pagina_new( Sim *m )
     pg = gtk_box_new( GTK_ORIENTATION_VERTICAL, 8 );
     gtk_container_set_border_width( GTK_CONTAINER(pg), 8 );
     D->ver_lr = veredicto_new(); D->ver_optim = veredicto_new(); D->ver_raices = veredicto_new();
+    D->ver_ruta = veredicto_new(); D->ver_factor = veredicto_new();
     gtk_box_pack_start( GTK_BOX(pg), D->ver_lr, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(pg), D->ver_ruta, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(pg), D->ver_factor, FALSE, FALSE, 0 );
     gtk_box_pack_start( GTK_BOX(pg), D->ver_optim, FALSE, FALSE, 0 );
     gtk_box_pack_start( GTK_BOX(pg), D->ver_raices, FALSE, FALSE, 0 );
     gtk_notebook_append_page( GTK_NOTEBOOK(D->libreta), pg, gtk_label_new( "Ajuste" ) );

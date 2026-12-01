@@ -372,8 +372,10 @@ void estima_refresca( Sim *m )
         sim_veredicto( E->ver_fin, SIM_ROJO, "drvarma salió con %d.", E->rc );
     else if (v->tiene_lr)
         sim_veredicto( E->ver_fin, SIM_VERDE, "Convergió en %d iteraciones: logL = %.6f, %d parámetros. "
-                       "Contra los univariantes, LR = %.4g (gl %d, p = %.4f). La diagnosis, en «6».",
-                       v->iteraciones, v->logl, v->npar, v->lr, v->lr_df, v->lr_p );
+                       "%s, LR = %.4g (gl %d, p = %.4f). La diagnosis, en «6».",
+                       v->iteraciones, v->logl, v->npar,
+                       v->lr_sin_cruzados ? "Contra el mismo modelo sin cruzados" : "Contra los univariantes",
+                       v->lr, v->lr_df, v->lr_p );
     else
         sim_veredicto( E->ver_fin, SIM_VERDE, "Estimado: logL = %.6f, %d parámetros.", v->logl, v->npar );
 }

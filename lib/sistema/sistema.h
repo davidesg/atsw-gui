@@ -43,6 +43,8 @@ typedef struct {
    char   ar[64], ma[64];      /* los ordenes, legibles: "6", "1·12", "-"  */
    int    ndet;                /* variables deterministas                  */
    int    media;               /* lleva media                              */
+   int    factor_fila;         /* factores anuales o de frecuencia fija: en
+                                  la V y en E multiplican la fila entera   */
 } SisSerie;
 
 typedef struct {
@@ -172,6 +174,11 @@ typedef struct {
 #define SIS_ARRANQUE_CERO    1
 #define SIS_ARRANQUE_OLS     2
 #define SIS_ARRANQUE_ECHELON 3     /* solo con la forma echelon              */
+
+/* Alguna serie lleva factores anuales o de frecuencia fija: en la V y en E
+ * el factor de fila es una restriccion, y se contrasta (-factortest), como
+ * en sima. 1 o 0.                                                        */
+int  sis_hay_factor_fila( const Sistema *s );
 
 /* La letra de la ruta, 'U', 'V' o 'E', y al reves (-1 si no es ninguna). */
 char sis_ruta_letra( int ruta );

@@ -29,6 +29,12 @@
  * un coeficiente cruzado se multiplica por refactor(B) / refactor(A); sigma
  * es sqrt(Sigma_AA) / refactor(A), en % si va en logaritmos.
  *
+ * LA RUTA V Y LA FORMA ECHELON (docs/ESTUDIO-ruta-v.md §4.5): lo regular
+ * propio es el AR(p)/MA(q) libre del vector (en E, el AR(n_i)/MA(n_i) de su
+ * indice), y sale de la tabla del .out, phi_A[B^j] y theta_A[B^j]; los
+ * factores anuales del fichero siguen multiplicando. En E el AR cruzado
+ * lleva su contemporaneo, AR0[A<-B], sin B.
+ *
  * CON UN VEC (S10e), la ecuacion es la de drvec: alpha (ec_{t-1} - E) en la
  * linea del ruido y ec_t en una nota (ver «el VEC», mas abajo).
  */
@@ -90,7 +96,8 @@ static void factor( Equation *eq, EqPart part, const Co *c, const int *lag, int 
 /* Los factores AR (ar = 1) o MA de la serie, con sus nombres de drvarma:
  * phi_A[B^j] (phi2_A[B^j] si hay varios regulares), Phi_A[B^js] los
  * anuales, phif_A[f=k] los de frecuencia fija.                           */
-static void lado( Equation *eq, const VarmaOut *v, const struct Tusmodel *t, const char *nom, int ar )
+static void lado( Equation *eq, const VarmaOut *v, const struct Tusmodel *t, const char *nom, int ar,
+                  int propio )
 {
     const char *lo = ar ? "phi" : "theta", *up = ar ? "Phi" : "Theta";
     int n1 = ar ? t->NumAr1 : t->NumMa1, n2 = ar ? t->NumAr2 : t->NumMa2;
@@ -105,6 +112,24 @@ static void lado( Equation *eq, const VarmaOut *v, const struct Tusmodel *t, con
     Co c[64];
     int lag[64];
 
+    /* LA RUTA V Y LA FORMA ECHELON: lo regular es el AR(propio)/MA(propio)
+       libre del vector, de la tabla del .out, y no el del fichero; un
+       retardo que no esta en la tabla (-zero) es un cero.               */
+    if (propio >= 0) {
+        int n = 0;
+        for (j = 1; j <= propio && n < 64; j++, n++) {
+            char nombre[OV_NOMBRE];
+            const OvParam *q;
+            snprintf( nombre, sizeof nombre, "%s_%s[B^%d]", lo, nom, j );
+            if (!( q = ov_param( v, nombre ) )) { n--; continue; }   /* a cero */
+            c[n].v = q->est;
+            c[n].se = q->se;
+            c[n].has_se = q->tiene_se && q->se > 0;
+            lag[n] = j;
+        }
+        factor( eq, reg, c, lag, n, 0, CS_PHI );
+        n1 = 0;
+    }
     for (f = 1; f <= n1; f++) {
         int n = 0;
         for (j = 1; j <= o1[f] && n < 64; j++, n++) {
@@ -217,27 +242,34 @@ static void determinista( Equation *eq, const VarmaOut *v, const struct Tusmodel
 }
 
 /* Los items de un termino cruzado, (c1 B + c2 B^2 ...) w_{B,t} o A_{B,t},
- * con los coeficientes ya en el convenio de la ecuacion.                 */
-static int terminos( EqItem *it, int max, int primero, int ma, const Co *c, int orden, const char *B )
+ * con los coeficientes ya en el convenio de la ecuacion. c[0] es el del
+ * retardo desde: 1, o 0 con el contemporaneo de la forma echelon (AR0),
+ * que va sin B. Un coeficiente a cero y sin desviacion (-zero, o un
+ * retardo que la forma echelon no tiene) no se escribe.                  */
+static int terminos( EqItem *it, int max, int primero, int ma, const Co *c, int orden, const char *B,
+                     int desde )
 {
-    int k, n = 0, alguno = 0;
+    int k, n = 0, alguno = 0, escrito = 0;
 
     for (k = 0; k < orden; k++) alguno |= c[k].v != 0.0 || c[k].has_se;
     if (!alguno || max < 3 * orden + 4) return 0;
     if (!primero || ma) { memset( &it[n], 0, sizeof it[n] ); it[n].kind = EI_OP; it[n].sign = '+'; n++; }
     memset( &it[n], 0, sizeof it[n] ); it[n].kind = EI_OPEN; it[n].bracket = '('; n++;
     for (k = 0; k < orden; k++) {
+        if (c[k].v == 0.0 && !c[k].has_se) continue;
         memset( &it[n], 0, sizeof it[n] );
         it[n].kind = EI_COEF;
         it[n].style = CS_PHI;
-        it[n].sign = k == 0 ? ( c[k].v < 0.0 ? '-' : ' ' ) : ( c[k].v < 0.0 ? '-' : '+' );
+        it[n].sign = !escrito ? ( c[k].v < 0.0 ? '-' : ' ' ) : ( c[k].v < 0.0 ? '-' : '+' );
         it[n].value = fabs( c[k].v );
         it[n].has_se = c[k].has_se;
         it[n].se = c[k].se;
         n++;
+        escrito = 1;
+        if (k + desde == 0) continue;
         memset( &it[n], 0, sizeof it[n] );
         it[n].kind = EI_B;
-        it[n].a = k + 1;
+        it[n].a = k + desde;
         n++;
     }
     memset( &it[n], 0, sizeof it[n] ); it[n].kind = EI_CLOSE; it[n].bracket = ')'; n++;
@@ -249,28 +281,31 @@ static int terminos( EqItem *it, int max, int primero, int ma, const Co *c, int 
     return n;
 }
 
-/* Un termino cruzado del VARMA: (c1 B + c2 B^2 ...) w_{B,t} o A_{B,t}.
+/* Un termino cruzado del VARMA: (c1 B + c2 B^2 ...) w_{B,t} o A_{B,t}; en
+ * la forma echelon, el AR con su contemporaneo, (c0 + c1 B ...) w_{B,t}.
  * signo es el del convenio: +1 para el AR (pasa al lado derecho sumando),
  * -1 para el MA (Theta(B) = I - SUM theta_k B^k).                         */
 static int cruzado( EqItem *it, int max, int primero, const VarmaOut *v, const char *A, const char *B,
                     int orden, int ma, double escala )
 {
-    int k;
-    Co c[32];
+    int k, desde = !ma && v->ruta == 'E' ? 0 : 1, nc;
+    Co c[33];
 
     if (orden > 32) orden = 32;
-    for (k = 1; k <= orden; k++) {
+    nc = orden - desde + 1;
+    for (k = desde; k <= orden; k++) {
         char nombre[OV_NOMBRE];
         const OvParam *q;
+        Co *x = &c[k - desde];
         snprintf( nombre, sizeof nombre, "%s%d[%s<-%s]", ma ? "MA" : "AR", k, A, B );
-        c[k - 1].v = 0; c[k - 1].se = 0; c[k - 1].has_se = 0;
+        x->v = 0; x->se = 0; x->has_se = 0;
         if (( q = ov_param( v, nombre ) )) {
-            c[k - 1].v = ( ma ? -q->est : q->est ) * escala;
-            c[k - 1].se = q->se * fabs( escala );
-            c[k - 1].has_se = q->tiene_se && q->se > 0;
+            x->v = ( ma ? -q->est : q->est ) * escala;
+            x->se = q->se * fabs( escala );
+            x->has_se = q->tiene_se && q->se > 0;
         }
     }
-    return terminos( it, max, primero, ma, c, orden, B );
+    return terminos( it, max, primero, ma, c, nc, B, desde );
 }
 
 /* La ecuacion de la serie i. cruz_ar y cruz_ma son del que llama. */
@@ -316,8 +351,15 @@ static int ecuacion( Sim *m, int i, const VarmaOut *v, Equation *eq, EqItem *cru
     }
 
     /* 2 · el ruido de la serie, el de su fichero */
-    lado( eq, v, &tm, nom, 1 );
-    lado( eq, v, &tm, nom, 0 );
+    /* lo propio: en la U, el del fichero; en la V, el AR(p)/MA(q) del
+       vector; en E, el AR(n_i)/MA(n_i) de su indice                   */
+    {
+        int pa = -1, pm = -1;
+        if (v->ruta == 'V') { pa = v->p; pm = v->q; }
+        else if (v->ruta == 'E') pa = pm = i < v->nindices ? v->indices[i] : 0;
+        lado( eq, v, &tm, nom, 1, pa );
+        lado( eq, v, &tm, nom, 0, pm );
+    }
     if (tm.Imu == 1 || tm.mu != 0.0) {
         Co mu = coef( v, tm.Imu, tm.mu, 1.0 / rY, "mu_%s", nom );
         eq_add_coef( eq, EQ_MU, CS_MU, mu.v > 0.0 ? '-' : '+', mu.v, mu.has_se, mu.se );
@@ -633,12 +675,12 @@ static int ecuacion_vec( Sim *m, int i, const VecOut *x, Equation *eq, EqItem *c
         int a1 = 0, a2 = 0;
         if (mm == k) continue;
         for (j = 1; j <= ng && j <= 32; j++) c[j - 1] = vpar( x, 0.0, esc, "D.%s <- D.%s(-%d)", nom, B, j );
-        if (ng > 0) a1 = terminos( cruz_ar + nar, max - nar, nar == 0, 0, c, ng > 32 ? 32 : ng, B );
+        if (ng > 0) a1 = terminos( cruz_ar + nar, max - nar, nar == 0, 0, c, ng > 32 ? 32 : ng, B, 1 );
         for (j = 1; j <= x->q && j <= 32; j++) {
             c[j - 1] = vpar( x, 0.0, esc, "D.%s <- A.%s(-%d)", nom, B, j );
             c[j - 1].v = -c[j - 1].v;
         }
-        if (x->q > 0) a2 = terminos( cruz_ma + nma, max - nma, nma == 0, 1, c, x->q > 32 ? 32 : x->q, B );
+        if (x->q > 0) a2 = terminos( cruz_ma + nma, max - nma, nma == 0, 1, c, x->q > 32 ? 32 : x->q, B, 1 );
         nar += a1;
         nma += a2;
         if (a1) g_string_append_printf( cw, "%s%s", cw->len ? ", " : "", B );

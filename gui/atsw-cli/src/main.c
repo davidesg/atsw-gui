@@ -3098,27 +3098,13 @@ static int es_cruzado( const char *nom )
 static int varma_de_corrida( Proyecto *p, const char *caso, const char *corrida, const Sistema *sis,
                              SisModelo *mo, VarmaOut *v, char *out, size_t nout, char *why, size_t n )
 {
-    gchar *txt = NULL;
-    char  *z;
-
     if ( pr_corrida_idx( p, caso, corrida ) < 0 ) { g_snprintf( why, n, "«%s» no es un modelo de %s.", corrida, caso ); return 1; }
     pr_corrida_ruta( p, caso, corrida, ".out", out, nout );
     if ( ov_parse_file( out, v ) != 0 || v->fallo || !v->tiene_logl )
         { g_snprintf( why, n, "%s/%s no es un VARMA estimado (simplificar y la estructura son del VARMA; "
                       "en un VEC, caso-exogeneidad).", caso, corrida ); return 1; }
     sis_modelo_defecto( mo, sis->n );
-    mo->p = v->p; mo->q = v->q; mo->diagcov = v->sigma_diagonal;
-    mo->redet = v->det_reestimados; mo->fixarma = v->arma_fijos;
-    sis_enlaces_de_texto( sis, mo, v->enlaces );
-    mo->zero[0] = '\0';
-    if ( g_file_get_contents( out, &txt, NULL, NULL ) && ( z = strstr( txt, "Zero coefficients:" ) ) )
-        {
-        z += strlen( "Zero coefficients:" );
-        while ( *z == ' ' ) z++;
-        g_snprintf( mo->zero, sizeof mo->zero, "%.*s", (int) strcspn( z, "\r\n" ), z );
-        g_strstrip( mo->zero );
-        }
-    g_free( txt );
+    sis_modelo_de_out( sis, mo, v );   /* p, q, la ruta, Sigma, enlaces y ceros */
     return 0;
 }
 

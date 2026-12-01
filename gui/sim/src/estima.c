@@ -51,16 +51,12 @@ static gboolean pulso( gpointer d )
     return G_SOURCE_CONTINUE;
 }
 
-/* El modelo del .out a la pagina 4: p, q, Sigma, los enlaces y como se
- * trato la diagonal. Lo que el .out no dice (-m, -hessian, -lik) se deja. */
+/* El modelo del .out a la pagina 4: p, q, la ruta y sus indices, Sigma, los
+ * enlaces, como se trato la diagonal y los ceros (lib/sistema). Lo que el
+ * .out no dice (-m, -hessian, -lik, el arranque) se deja.               */
 static void modelo_del_out( Sim *m, const VarmaOut *v )
 {
-    m->mod.p = v->p;
-    m->mod.q = v->q;
-    m->mod.diagcov = v->sigma_diagonal;
-    m->mod.redet = v->det_reestimados;
-    m->mod.fixarma = v->arma_fijos;
-    sis_enlaces_de_texto( &m->sis, &m->mod, v->enlaces );
+    sis_modelo_de_out( &m->sis, &m->mod, v );
 }
 
 /* ¿Es un .out de drvec? Su primera linea lo dice. */

@@ -1,6 +1,6 @@
 # Estudio: la ruta V y la forma echelon en sim_gui, atsw-cli y la madre
 
-**Estado: propuesta, 1-dic-2026, pendiente de decisión del analista (§6).**
+**Estado: decidido por el analista (1-dic-2026): las seis decisiones de §6, tal cual.**
 Sustituye al estudio del 19-nov-2026 (la versión anterior de este fichero),
 que diseñaba la ruta V antigua: especificaciones sin univariante, con lo
 propio a cero y el motor sin tocar. Esa ruta ya no es la ruta V (decisión del

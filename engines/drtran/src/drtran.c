@@ -844,6 +844,8 @@ void prewhiten_and_identify(int j, FILE *outputv)
 /*   - CCF significativa en k <  0  ->  RETROALIMENTACION: X no es exogena y   */
 /*                                      el modelo de una entrada no es valido  */
 /* -------------------------------------------------------------------------- */
+static int link_npar_free(int j);
+
 static void transfer_adequacy(real **a, int n, int j, FILE *out,
                               real *p_transfer, real *p_exog)
 {
@@ -906,8 +908,13 @@ static void transfer_adequacy(real **a, int n, int j, FILE *out,
     for (k = 1; k <= nlags; k++) if (fabs(cneg[k + 1]) > threshold) nsig_neg++;
 
     /* Portmanteau sobre los retardos k >= 0 (incluye el contemporaneo).
-       Grados de libertad: nº de correlaciones menos los parametros de nu(B). */
-    npar_tr = (s >= 0 ? s + 1 : 0) + r;
+       Grados de libertad: nº de correlaciones menos los parametros LIBRES de
+       nu(B). Un peso fijado, compartido o atado por el .cns no se estima y no
+       es un grado de libertad (BUG-73 de drtran-python): contar la forma
+       nominal (s + 1) + r hacia la adecuacion mas liberal cuanto mas se poda
+       el numerador. */
+    npar_tr = link_npar_free(j);
+    if (npar_tr < 0) npar_tr = (s >= 0 ? s + 1 : 0) + r;
     Q  = ChiTestC(cpos, nlags + 1, n);
     df = (nlags + 1) - npar_tr;
     if (df < 1) df = 1;
@@ -1630,7 +1637,7 @@ static void forecast_latex_doc(int m, int L, real ***LP, real **sigma,
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{2}{c|}{LEVEL} & \\multicolumn{4}{c}{LOG RATE OF CHANGE} & \\multicolumn{1}{|c|}{}\\\\\n");
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{2}{c|}{} & \\multicolumn{4}{c}{} & \\multicolumn{1}{|c|}{}\\vspace{-.10in}\\\\ \\cline{2-7}\n");
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{}\\vspace{-.05in}\\\\\n");
-        fprintf(tex, "\\multicolumn{1}{|c|}{DATE} & \\multicolumn{1}{c|}{VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{%s} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ANUAL} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ERR}\\\\\n", pcol);
+        fprintf(tex, "\\multicolumn{1}{|c|}{DATE} & \\multicolumn{1}{c|}{VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{%s} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ANNUAL} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{ERR}\\\\\n", pcol);
         fprintf(tex, "\\multicolumn{1}{|c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)} & \\multicolumn{1}{c|}{($\\%%$)}\\\\\n");
         fprintf(tex, "\\hline \\\\\n");
         }
@@ -1949,8 +1956,8 @@ static void transfer_forecast(real *x, int npar, int L, real sigma2, FILE *out)
         fprintf(out, " +----------------------------------------------------------------------------+\n");
         fprintf(out, " |       |       LEVEL        |              VARIATION              |         |\n");
         fprintf(out, " | DATE  +--------------------+-------------------------------------+   ERR   |\n");
-        fprintf(out, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n");
-        fprintf(out, " |       |           |        |  /MONT  |        |         |        |         |\n");
+        fprintf(out, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n");
+        fprintf(out, " |       |           |        | /MONTH  |        |         |        |         |\n");
         fprintf(out, " +----------------------------------------------------------------------------+\n");
 
         /* Filas OBSERVADAS: las ultimas L+1 (origen incluido). */
@@ -2028,6 +2035,10 @@ static void transfer_forecast(real *x, int npar, int L, real sigma2, FILE *out)
             if (fabs(lam) < 1e-8) {
                 lo = exp(lo / Ts[i].refactor);
                 hi = exp(hi / Ts[i].refactor);
+            } else if (fabs(lam - 1.0) < 1e-12) {   /* la Box-Cox de fue: sin
+                                                     transformar (prewhiten BUG-0002) */
+                lo = lo / Ts[i].refactor;
+                hi = hi / Ts[i].refactor;
             } else {
                 lo = pow(lam * (lo / Ts[i].refactor) + 1.0, 1.0 / lam);
                 hi = pow(lam * (hi / Ts[i].refactor) + 1.0, 1.0 / lam);
@@ -2785,6 +2796,25 @@ static int *diag_npar_ser(void)
     return n;
 }
 
+/* link_npar_free — los parametros LIBRES de la transferencia del enlace j:
+ * las ranuras omega<j>[k] y delta<j>[k] que el optimizador estima (BUG-73).
+ * -1 si la tabla de slots aun no existe (el que llama cae a la forma nominal). */
+static int link_npar_free(int j)
+{
+    char po[24], pd[24];
+    int  i, k = 0;
+
+    if (n_slot <= 0) return -1;
+    snprintf(po, sizeof po, "omega%d[", j);
+    snprintf(pd, sizeof pd, "delta%d[", j);
+    for (i = 1; i <= n_slot; i++) {
+        if (slot_kind[i] != SLOT_FREE) continue;
+        if (strncmp(slot_name[i], po, strlen(po)) == 0 ||
+            strncmp(slot_name[i], pd, strlen(pd)) == 0) k++;
+    }
+    return k;
+}
+
 static void warn_contemp_collinear(FILE *out)
 {
     int k, s1, s2;
@@ -3225,10 +3255,82 @@ static void identify_network(real **a, int n, int m, FILE *out)
 }
 
 /* -------------------------------------------------------------------------- */
+/*  start_q_admissible -- LA Q DE PARTIDA TIENE QUE SER UNA COVARIANZA (BUG-75).
+ *
+ *  Q va relativa a la serie 1: Q[1][1] = 1, Q[i][i] = var_i/var_1, y un
+ *  q[i,j] del .cns esta en esas unidades. Un q fijado con |q[i,j]| mayor que
+ *  sqrt(Q[i][i] Q[j][j]) deja una Q que no es definida positiva: elf no puede
+ *  evaluar la verosimilitud ni en el punto de partida, est() vuelve sin una
+ *  sola iteracion y el .out escribia logL = 0, una tabla con errores tipicos 0
+ *  y seguia hasta morir en el grafico. Aqui se comprueba antes de estimar y,
+ *  si no lo es, se dice el rango admisible de cada q y en que unidades va.
+ *  Devuelve 1 si la Q de partida es definida positiva, 0 si no.            */
+static int start_q_admissible(real *x, FILE *out)
+{
+    real  q[MAX_SER + 1][MAX_SER + 1], L[MAX_SER + 1][MAX_SER + 1];
+    real *xf = expand_params(x);
+    int   i, j, k, ok = 1;
+    char  nm[40];
+
+    for (i = 1; i <= n_ser; i++)
+        for (j = 1; j <= n_ser; j++) q[i][j] = 0.0;
+    q[1][1] = 1.0;
+    for (i = 2; i <= n_ser; i++) {
+        int sl;
+        snprintf(nm, sizeof nm, "log(var%d/var1)", i);
+        sl = find_slot(nm);
+        q[i][i] = sl ? exp(xf[sl]) : 1.0;
+        if (!isfinite(q[i][i]) || q[i][i] <= 0.0) ok = 0;
+    }
+    for (i = 2; i <= n_ser; i++)
+        for (j = 1; j < i; j++) {
+            int sl;
+            snprintf(nm, sizeof nm, "q[%d,%d]", i, j);
+            sl = find_slot(nm);
+            q[i][j] = q[j][i] = sl ? xf[sl] : 0.0;
+        }
+
+    /* Cholesky: Q = L L' con pivotes positivos <=> Q definida positiva */
+    for (j = 1; ok && j <= n_ser; j++) {
+        real d = q[j][j];
+        for (k = 1; k < j; k++) d -= L[j][k] * L[j][k];
+        if (!(d > 0.0)) { ok = 0; break; }
+        L[j][j] = sqrt(d);
+        for (i = j + 1; i <= n_ser; i++) {
+            real s = q[i][j];
+            for (k = 1; k < j; k++) s -= L[i][k] * L[j][k];
+            L[i][j] = s / L[j][j];
+        }
+    }
+    if (ok) return 1;
+
+    fprintf(out,
+"\nError: the starting innovation covariance Q is not positive definite, so the\n"
+"likelihood cannot be evaluated even at the starting point. Nothing is estimated.\n"
+"Q is RELATIVE TO SERIES 1 (%s, the first file): Q[1,1] = 1 and\n"
+"Q[i,i] = var_i/var_1, so a q[i,j] in the .cns is in units of var_1 and its\n"
+"meaning depends on the order of the files. A q[i,j] must satisfy\n"
+"|q[i,j]| < sqrt(Q[i,i] Q[j,j]); at the starting point:\n",
+            Ts[1].name ? Ts[1].name : "?");
+    for (i = 2; i <= n_ser; i++)
+        for (j = 1; j < i; j++) {
+            real lim = sqrt(q[i][i] * q[j][j]);
+            if (q[i][j] == 0.0) continue;
+            fprintf(out, "  q[%d,%d] = %-12g  admissible: |q| < %-10.4g  (correlation %+.3f)%s\n",
+                    i, j, q[i][j], lim, q[i][j] / lim,
+                    fabs(q[i][j]) >= lim ? "   <- outside" : "");
+        }
+    for (i = 2; i <= n_ser; i++)
+        fprintf(out, "  Q[%d,%d] = var%d/var1 = %g\n", i, i, i, q[i][i]);
+    fprintf(out,
+"Free the q[i,j] (q[i,j] = free) or give a value inside the range.\n");
+    return 0;
+}
+
 /* estimate_and_report: estima por ML exacta e informa                         */
 /* -------------------------------------------------------------------------- */
-static void estimate_and_report(real *x, int npar, int fc_horizon,
-                                const char *yname)
+static int estimate_and_report(real *x, int npar, int fc_horizon,
+                               const char *yname)
 {
     struct Tvarma varma1;
     real  *dev   = vector(1, npar);
@@ -3246,6 +3348,22 @@ static void estimate_and_report(real *x, int npar, int fc_horizon,
     est(shootx, npar, x, dev, cov, maxits, nrits,
         gradtol, steptol, varma1.xitol, a_est,
         &varma1.sigma2, &varma1.logelf, &ifault);
+
+    /* BUG-75: si la verosimilitud no se pudo evaluar ni en el punto de
+       partida, est() vuelve sin iterar y con ifault; no hay modelo que
+       informar. Antes se escribia logL = 0 y una tabla con errores tipicos 0,
+       y se seguia hasta el grafico (segfault). Se sale con rc != 0.      */
+    if (ifault != 0 && opt_iters == 0 && (opt_termcode < 1 || opt_termcode > 5)) {
+        const char *msg =
+"\nError: the likelihood cannot be evaluated at the starting point (ifault = %d):\n"
+"the starting values are not an admissible model. Nothing is estimated.\n";
+        fprintf(outputv, msg, ifault);
+        fprintf(stderr,  msg, ifault);
+        free_vector(dev, 1, npar);
+        free_matrix(cov, 1, npar, 1, npar);
+        free_matrix(a_est, 1, n_stat, 1, n_ser);
+        return 1;
+    }
 
     {
         const char *why, *verdict;
@@ -3503,8 +3621,38 @@ static void estimate_and_report(real *x, int npar, int fc_horizon,
             fprintf(outputv, "\n");
             {
                 int *np = diag_npar_ser();
-                diagnose(&vdiag, Ts[1].freq, np);
+                int  ry, rs;
+                /* el primer residuo es la observacion 1 + ornsop, como en
+                   write_residuals (BUG-86)                               */
+                ObsToDate(Ts[1].begyear, Ts[1].begtime, 1 + Tm[1].ornsop,
+                          Ts[1].freq, &ry, &rs);
+                diagnose(&vdiag, Ts[1].freq, rs, ry, np);
                 free(np);
+            }
+            /* BUG-87: una media FIJADA (por el .pre, o con -M) se respeta
+               --es una decision del analista--, pero con d + D > 0 es una
+               deriva fijada, y si la media de los residuos de esa serie es
+               significativa, la deriva falta. Se dice; no se cambia nada. */
+            for (i = 1; i <= n_ser; i++) {
+                real *r, mr, se, tr;
+                if (!fix_mu[i] || Tm[i].nrdiff + Tm[i].nadiff <= 0) continue;
+                r = vector(1, n_stat);
+                for (t = 1; t <= n_stat; t++) r[t] = vdiag.a[t][i];
+                mr = Mean(r, n_stat);
+                se = Stdev(r, n_stat) / sqrt((real) n_stat);
+                free_vector(r, 1, n_stat);
+                tr = se > 0.0 ? mr / se : 0.0;
+                if (fabs(tr) > 2.0) {
+                    const char *nm = Ts[i].name ? Ts[i].name : "?";
+                    const char *msg =
+"\nWARNING: series %d (%s): the residual mean is significant (%g, t = %.2f)\n"
+"         with mu FIXED at %g (by the .pre, or -M) and d + D = %d:\n"
+"         the drift may be missing. Free mu in the .pre (or drop -M) and compare.\n";
+                    int dd = Tm[i].nrdiff + Tm[i].nadiff;
+                    fprintf(outputv, msg, i, nm, (double) mr, (double) tr,
+                            (double) mu[i], dd);
+                    printf(msg, i, nm, (double) mr, (double) tr, (double) mu[i], dd);
+                }
             }
             fprintf(outputv, "\n--- Multivariate diagnostics (Hosking + JB) ---\n");
             /* Los residuos, a un fichero, si se pidieron.
@@ -3627,6 +3775,7 @@ static void estimate_and_report(real *x, int npar, int fc_horizon,
     free_matrix(a_est, 1, n_stat, 1, n_ser);
     free_matrix(cov, 1, npar, 1, npar);
     free_vector(dev, 1, npar);
+    return 0;
 }
 
 /* Parsea "1,0,2" en arr[1..n]. Un solo valor se replica a todas las entradas. */
@@ -3821,9 +3970,19 @@ int main(int argc, char *argv[])
     printf("See the file COPYING for details.\n");
     printf("Non-final version. May contain errors. Please report.\n\n");
     printf("Model                  : %s\n", model_name);
-    printf("Output (Y)             : %s\n", argv[optind]);
-    for (j = 1; j <= n_inp; j++)
-        printf("Input  (X%d)            : %s\n", j, argv[optind + j]);
+    /* BUG-74: con -n la salida la dice la red, no el orden de los ficheros:
+       rotular el primero «Output (Y)» contradecia la red. Sin -n el primero
+       SI es la salida y la cabecera no cambia.                            */
+    if (net_file != NULL) {
+        for (j = 0; j <= n_inp; j++)
+            printf("File %d                 : %s\n", j + 1, argv[optind + j]);
+        printf("Network                : %s (outputs and inputs as it says)\n",
+               net_file);
+    } else {
+        printf("Output (Y)             : %s\n", argv[optind]);
+        for (j = 1; j <= n_inp; j++)
+            printf("Input  (X%d)            : %s\n", j, argv[optind + j]);
+    }
     printf("Results file           : %s\n", outfile_path);
     if (prewhiten_only)
         printf("Method                 : prewhitening only (no estimation)\n");
@@ -3964,10 +4123,21 @@ int main(int argc, char *argv[])
     fprintf(outputv, "Copyright (C) 1995-2026 A.B. Treadway, J.A. Mauricio & D.E. Guerrero\n");
     fprintf(outputv, "Free software under the GNU GPL v2 or later; NO WARRANTY.\n\n");
     fprintf(outputv, "Model            : %s\n", model_name);
-    fprintf(outputv, "Series           : %d (1 output + %d input(s))\n", n_ser, n_inp);
-    fprintf(outputv, "Output (Y)       : %s\n", argv[optind]);
-    for (j = 1; j <= n_inp; j++)
-        fprintf(outputv, "Input  (X%d)      : %s\n", j, argv[optind + j]);
+    if (net_file != NULL) {        /* BUG-74: la red, no el orden de los ficheros */
+        fprintf(outputv, "Series           : %d (a network of %d link(s), from %s)\n",
+                n_ser, n_link, net_file);
+        for (j = 0; j <= n_inp; j++)
+            fprintf(outputv, "File %d           : %s\n", j + 1, argv[optind + j]);
+        for (j = 1; j <= n_link; j++)
+            fprintf(outputv, "Network          : %s <- %s\n",
+                    Ts[lnk[j].out].name ? Ts[lnk[j].out].name : "?",
+                    Ts[lnk[j].inp].name ? Ts[lnk[j].inp].name : "?");
+    } else {
+        fprintf(outputv, "Series           : %d (1 output + %d input(s))\n", n_ser, n_inp);
+        fprintf(outputv, "Output (Y)       : %s\n", argv[optind]);
+        for (j = 1; j <= n_inp; j++)
+            fprintf(outputv, "Input  (X%d)      : %s\n", j, argv[optind + j]);
+    }
     fprintf(outputv, "Frequency        : %d\n", Ts[1].freq);
     fprintf(outputv, "Start            : %d %d\n", Ts[1].begtime, Ts[1].begyear);
     fprintf(outputv, "Observations     : %d (raw %d)\n\n", n_stat, Ts[1].nobs);
@@ -4080,7 +4250,16 @@ int main(int argc, char *argv[])
         for (i = 1; i <= n_slot; i++)
             if (slot_kind[i] == SLOT_FREE) x[free_of_slot[i]] = xs[i];
 
-        estimate_and_report(x, n_free, fc_horizon, argv[optind]);
+        if (!start_q_admissible(x, outputv)) {     /* BUG-75 */
+            fflush(stdout);
+            start_q_admissible(x, stderr);
+            fclose(outputv);
+            return 12;
+        }
+        if (estimate_and_report(x, n_free, fc_horizon, argv[optind]) != 0) {
+            fclose(outputv);
+            return 12;
+        }
 
         free_vector(x, 1, n_free);
         free_vector(xs, 1, n_slot);

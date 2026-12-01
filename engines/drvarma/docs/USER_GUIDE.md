@@ -2,7 +2,7 @@
 
 drvarma estimates **vector ARMA (VARMA)** models by exact maximum likelihood and
 produces diagnostics, impulse-response analysis and forecasts. This guide covers
-the command-line program; the graphical front-end mirrors the same options.
+the command-line program. The window for these models is SIM (`gui/sim`).
 
 ## 1. Quick start
 
@@ -41,8 +41,9 @@ The data file is plain text. `file` on the command line is given **without** the
 - Header lines beginning with `**` are labels; the value(s) follow on the next line.
 - **Data are raw levels** (one row per observation, one column per series). The
   engine applies the transformation itself.
-- `Box-Cox lambda`: `0.0` = natural log, `1.0` = identity (no transform). Other
-  values apply the Box-Cox power transform.
+- `Box-Cox lambda`: `0.0` = natural log; any other value applies (y^λ − 1)/λ,
+  so `1.0` gives y − 1, not the identity. (The ladder reads fue's files with
+  fue's transform, refactor·y at λ = 1: lib/prewhiten BUG-0002.)
 - `regular differences` (d) and `annual differences` (D): differencing orders;
   the seasonal lag is the frequency.
 
@@ -65,11 +66,11 @@ drvarma file p q [options]
 | `-diagar` | restrict the AR coefficient matrices to diagonal |
 | `-diagma` | restrict the MA coefficient matrices to diagonal |
 | `-diagcov` | restrict the innovation covariance to diagonal |
-| `-m 1` / `-m 2` | exact (default) vs approximate maximum likelihood |
+| `-m 1` / `-m 2` | exact maximum likelihood: ξ truncated at 1e-3 (default) or untruncated |
 | `-twostep` | Hannan–Rissanen two-step start (only meaningful with q>0) |
 | `-deseason auto` | remove harmonic seasonality from series that test seasonal (default mode) |
 | `-deseason force` | remove harmonic seasonality from all series |
-| `-scale f` | rescale after Box-Cox; **default 100**. Rescaling improves the conditioning of the convergence criteria; the estimates are unchanged and forecasts are inverted |
+| `-scale f` | rescale after Box-Cox; **default 100**. Rescaling improves the conditioning of the convergence criteria; the optimum is unchanged (the optimiser's path is not: drvarma-python BUG-0027) and forecasts are inverted |
 | `-forecast N` | write N-step forecasts to `file.forecast` |
 | `-estwin N` | fixed-parameter recursive forecasting (see §6) |
 | `-volexp [α w]` | exponential-window volatility |
@@ -90,6 +91,15 @@ The **full** model (no diagonal flags) captures cross-series dependencies.
 - **Multivariate residual diagnostics** — Hosking portmanteau Q and multivariate
   Jarque–Bera (normality).
 - **Inverse roots** — of |Φ(B)|; all moduli < 1 ⇒ stationary.
+- **Own MA factors not invertible, each read alone** (the ladder, 5.0) —
+  printed only when it happens. The likelihood is evaluated only where the
+  MA operator of the *system* is invertible; the ladder does not take the
+  invertible form of a coefficient, because in a system inverting one
+  element of Θ is another model. So an own factor (a series' MA(1), its
+  seasonal MA, a fixed-frequency MA) can end outside the unit circle read
+  alone. It is a point of the joint model, not a univariate model, and is
+  not to be read as one (fue never estimates such a factor): try another
+  start or another model.
 - **Per-series residual diagnostics** — summary stats, ACF/PACF, Q.
 
 > Note on convergence: with the default `-scale 100` the optimiser normally stops
@@ -140,12 +150,27 @@ diagonal of the system; `p`/`q` add the dynamics between series. Options:
 | Option | Meaning |
 |---|---|
 | `-diagcov` | diagonal innovation covariance (default full) |
-| `-redet` | re-estimate the deterministic terms (default: fixed at the `.pre`) |
+| `-redet` | re-estimate all the deterministic terms (default: fixed); it is `-det all` |
 | `-fixarma` | keep the univariate ARMA factors fixed |
-| `-m 1\|2` | exact / approximate likelihood |
+| `-m 1\|2` | exact likelihood, ξ truncated at 1e-3 / untruncated |
+| `-lik elf\|shea\|both` | the likelihood: AS 311 (default), Shea's AS 242, or elf checked against Shea |
+| `-hessian fd\|bfgs` | standard errors from fdhess (default) or the BFGS Hessian |
+| `-links "A<-B,..."` | the cross dynamics only on these pairs |
+| `-zero "AR1[A<-B],..."` | single cross coefficients held at zero |
+| `-route u\|v` | `u` (default), the ladder: each series keeps its univariate ARMA on the diagonal and the cross terms are added. `v`, the vector first: the same gate with the univariate models (they are the yardstick and give the mean, the deterministic terms and the stationary series); past it, each series' regular ARMA is replaced by a free AR(p)/MA(q) — the whole VARMA(p,q) matrix is free — and its seasonal and fixed-frequency factors multiply its whole row, cross terms included. The LR is against the same model without cross terms. A note says when p or q is below a univariate's regular order. Not with `-fixarma` |
+| `-zero` on own coefficients | on route V (`-route v`, `-echelon`), `-zero` also takes own coefficients by the name the output gives them, `"phi_WTI[B^2]"` or `"theta_IPC[B^1]"`: there every coefficient is free, the own ones too, and Tiao and Box's simplification applies to them. On route U it is an error: the own part is the univariate model's |
+| `-echelon n1,n2,…` | the echelon form (Lütkepohl and Poskitt), on route V: one Kronecker index per series, in the order of the files; give `0 0` as cross orders. Row r has its own AR(n_r)/MA(n_r); the indices say which cross lags exist (cross AR r ← c only at lags n_r − n_rc + 1 … n_r, with n_rc = min(n_r + 1, n_c) for c < r and min(n_r, n_c) otherwise; cross MA at 1 … n_r) and which contemporaneous terms (`AR0[r<-c]`, only for c < r and n_c > n_r). The order of the series is part of the model. Equal indices are the VARMA(n,n) of `-route v` |
+| `-echelon search` | the Kronecker indices from the data: Lütkepohl and Poskitt's stages I and II. A long VAR by least squares (its order by AIC), then least squares for every candidate (with one round of Hannan and Kavalieris' correction) and a criterion, `-criterion SC` (default) or `HQ`, with indices up to `-nmax N` (default 3). Every candidate while they are at most 256, Hannan and Kavalieris' two steps beyond. With row factors, each row is fitted on the series filtered by its own. It gives the table and stops: no maximum likelihood; the model is then fitted with `-echelon` and the indices chosen. Give `0 0` as cross orders |
+| `-factortest` | on route V, the likelihood-ratio test of the row factor: the fitted model against the same rows with every position the factor reaches, own and cross, free. Multiplying a row by the univariate's seasonal factor is a restriction (Tiao and Box's caveat), and this is its check. It starts at the fitted optimum, so the LR is never negative; if the search without the factor does not certify an optimum, the output says that the LR is a lower bound |
+| `-det LIST` | which deterministic terms are re-estimated jointly: `all` (= `-redet`), `none`, a class (`seasonal`: cos, sin, alter; `calendar`: easter; `interv`: impulse, compimp, step, ramp; `trend`), `SERIES:class`, or a coefficient's name as the output writes it (`"w0_IPC[step 8 1990]"`, which frees that term), separated by commas. Only what the file marks as free is freed. A shock common to several series is `-det` with its name in each |
+| `-detbase file\|gate` | where the fixed deterministic terms stay: the file's values, or the gate's (estimated series by series on the common window, then held). Default: `gate` for a series the common window trims, `file` for the rest |
+| `-start echelon` | with `-echelon`: Lütkepohl and Poskitt's stage II least squares as the start of the whole model (own AR and MA, cross terms, A₀ and Q). Roots left outside the unit circle are pulled inside, and the output says by how much; a point the likelihood rejects goes back to the model without cross terms. It is not the default: with indices larger than the data ask for it can start worse than zero |
+| `-start zero\|ols` | where the cross terms start: zero, or the original drvarma's least squares (`init_varma`): the cross AR terms and Q's covariances; the own models stay the univariate ones. Default: `ols` with q = 0, `zero` with q > 0 (no start seeds the MA yet) |
+| `-irfboot N` | bands for the impulse responses by parametric bootstrap, N refits |
 | `-o NAME` | results to `NAME.out` (default: the `.pre` names joined by `_`) |
 | `-forecast H` | forecast H periods, every series in its level → `NAME.forecast` |
 | `-estwin N` | estimate on the first N observations of the first series, then fixed-parameter forecasts from every origin to the end → `NAME.recursive`, with MAE/RMSE/MAPE by series and horizon in the `.out` (needs `-forecast`) |
+| `-O g` | the ORIGIN of the forecast report: observation `g` of the first series, or `-1` for the current end of the data. Independent of `-estwin`: the parameters and σ² stay the estimation's. Default: the end of the estimation sample |
 
 The `.out` starts with the **diagonal gate**: each series fitted alone, the
 sum of their log-likelihoods, and the diagonal system evaluated at those
@@ -168,19 +193,29 @@ drvarma ES.pre FR.pre DE.pre 0 0 -diagcov -forecast 24 -estwin 216 -o diag
 drvarma ES.pre FR.pre DE.pre 1 0          -forecast 24 -estwin 216 -o var1
 ```
 
+**Tracking: new observations, the same model.** The estimation window and the
+origin of the report are two independent choices, as in drtran. With
+
+```
+drvarma ES.pre FR.pre DE.pre 1 0 -forecast 24 -estwin 216 -O -1 -o seg
+```
+
+the parameters and σ² are those of the first 216 observations and the report
+(`seg.out`, `seg.forecast`, the fuf table) leaves from the LAST observation:
+its ERR column carries the one-step errors of the observations that arrived
+after the window, and the forecast starts from the last one. Append a datum to
+the `.pre` files and run it again: a new origin, the same parameters. `-O g`
+puts the origin at observation `g` instead.
+
 The diagonal system is the univariate models, and it reproduces fue's
 forecasts. A VARMA that does not improve on it out of sample has no reason to
 exist, however significant its cross terms are in sample.
 
 ## 7. Graphical interface
 
-```sh
-bin/drvarma_gui
-```
-
-Load a whitespace-separated numeric file (one column per series; series are named
-`y1, y2, …`), set the options, generate the `.inp` and run the engine. The GUI
-also offers Johansen cointegration and VECM tools.
+The engine's own GTK front-end was retired in November 2026. The window for
+these models is SIM (`gui/sim`, `sim_gui`), built from the repository root:
+it runs this engine on the ladder's files. Cointegration is drvec's.
 
 ## 8. Worked examples
 

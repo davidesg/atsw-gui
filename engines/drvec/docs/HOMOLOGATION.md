@@ -2488,6 +2488,94 @@ with `-case pre` (a drift held) is the same path in the code and was not
 measured; `-irfboot` and the forecast still refuse `-trend`.
 
 
+## 4y. A second defect under §4t, and this time the table moves
+
+*Found on 2026-11-29 while adding `-O g`: the forecast from the end of the
+window and the rolling evaluation's forecast from that same origin were two
+different numbers. It is `BUG-68`. §4v re-measured this table against a defect
+and found the cost to be zero. This one is not.*
+
+### The defect
+
+`rolling_eval` took the residuals the recursion needs from **one** pass of
+`elf` over the **whole** sample, with the window's parameters, under a comment
+that said no information was brought forward. `elf`'s residual at `t` is the
+expectation of the shock given all the data it is handed, so the residual at
+each origin had already seen the observations the forecast was about to be
+scored against. It now rebuilds `Ybar` and the residuals at each origin, on
+`1..o` only. It bites where the recursion reads residuals, that is, with a
+moving average; at `q = 0` nothing can move.
+
+### The re-measurement
+
+The same tool and arguments as §4t, with the binary just before the fix
+(atsw-gui 109fbcd) and with the fix in (e964abd):
+
+```sh
+python3 tools/forecast_vs_univariate.py 2 1 4 0.75
+python3 tools/forecast_vs_univariate.py 2 1 4 0.75 -marow
+python3 tools/forecast_vs_univariate.py 2 0 4 0.75
+```
+
+| case | `q=1`, free (the default), before | `q=1`, free, after | `q=1`, `-marow`, after | `q=0` (unchanged) |
+|---|---|---|---|---|
+| | h=1 … h=4 | h=1 … h=4 | h=1 … h=4 | h=1 … h=4 |
+| mink–muskrat | 1.048 1.000 **0.967** **0.954** | 1.106 1.070 1.048 1.021 | 1.591 1.225 1.187 1.123 | 1.053 1.012 **0.971** **0.985** |
+| Milan | **0.917** **0.833** **0.796** **0.783** | **0.924** **0.850** **0.819** **0.809** | 1.156 1.181 1.209 1.234 | **0.998** 1.002 1.041 1.111 |
+| Vienna | **0.990** 1.014 1.021 1.017 | 1.022 1.073 1.093 1.088 | 1.305 1.470 1.645 1.755 | **0.990** **0.985** **0.995** 1.028 |
+| Penn | **0.946** **0.881** **0.936** 1.090 | **0.973** **0.926** 1.004 1.180 | **0.976** **0.943** **0.972** **0.931** | **0.990** **0.955** **0.979** **0.953** |
+| Utrecht | **0.897** **0.881** **0.875** **0.872** | **0.904** **0.902** **0.907** **0.907** | 1.238 1.586 1.873 2.080 | **0.943** **0.947** **0.970** **0.999** |
+| Aix | 2.044 2.460 2.506 2.296 | 2.273 2.692 2.686 2.420 | 1.959 2.317 2.543 2.615 | **0.906** **0.877** **0.905** **0.897** |
+| Arévalo | **0.992** **0.988** **0.997** **0.990** | 1.003 1.002 1.010 1.005 | 1.110 1.214 1.335 1.426 | 1.012 1.023 1.011 1.008 |
+| Angers | 1.172 1.176 1.278 1.243 | 1.155 1.144 1.206 1.160 | 2.688 3.163 2.894 2.145 | 1.112 1.166 1.208 1.118 |
+| Strasbourg | **0.959** **0.860** **0.845** **0.839** | **0.963** **0.864** **0.845** **0.836** | 1.125 1.176 1.246 1.296 | **0.989** **0.981** 1.027 1.107 |
+| **VEC wins** | **6/9 6/9 6/9 5/9** | **4/9 4/9 3/9 3/9** | **1/9 1/9 1/9 1/9** | **6/9 5/9 5/9 4/9** |
+
+Both sides of each ratio go through the same evaluation, the VEC and its
+diagonal rung, so the defect was not on one side only. It did not cancel.
+
+### What moved, and what did not
+
+* **`q = 0`: nothing.** Before and after are the same twenty-seven numbers,
+  and they are §4t's, digit for digit.
+* **`q = 1`, the free class: the count of wins falls** from 6/9 6/9 6/9 5/9 to
+  4/9 4/9 3/9 3/9. Mink–muskrat, Vienna, Penn and Arévalo change sides at some
+  horizon. With the defect the VEC with a moving average looked better than
+  its univariate benchmark on two thirds of the bank; measured on what was
+  known at each origin, it does on fewer than half.
+* **`q = 1`, `-marow`:** 1/9 at every horizon after the fix. It was not run
+  before it.
+
+### Two things this section has to say about §4t itself
+
+* **The names of the columns have changed hands.** §4t was written when
+  `Θ = [T₁₁ T₁₂ ; 0 0]` was the default and the free class was `-mafree`.
+  Today the free class is the default and the restricted one is `-marow`. The
+  column §4t calls "default" is this section's `-marow`; its "`-mafree`" is
+  this section's free class.
+* **At `q = 1` §4t's table is no longer what this program gives, with or
+  without this defect.** Its `-mafree` column has Milan at 1.135 and Angers at
+  1.675; the free class before the fix gives 0.917 and 1.172. The fits moved
+  between the version §4t was measured on and 0.14. Its `q = 0` column still
+  reproduces.
+
+### What is left open
+
+§4t's reading — that the moving average is what destroys the forecast, and
+that at `q = 1` the free class forecasts better than the restricted one — was
+written on the earlier table. On this one the restricted class still loses
+almost everywhere (1/9), the free class neither clearly wins nor clearly
+loses (4/9 to 3/9), and `q = 0` is unchanged. **The text of §4t has not been
+revised here**: which specification this evidence recommends is the analyst's
+call, not a re-measurement's.
+
+### The tool had stopped measuring
+
+`tools/forecast_vs_univariate.py` read the sample size from a line of the
+`.out` that no longer exists, took every case for one with fewer than forty
+observations, skipped all nine and printed `VEC wins 0/0` with exit code 0. It
+reads the current header now, and the battery checks that it finds its cases.
+
 ## 5. What is not in the register, and why
 
 * **The Census Housing example** of the AddOn (Hillmer & Tiao 1979): the data

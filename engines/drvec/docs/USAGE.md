@@ -752,6 +752,22 @@ that one is yours to get right.
 Until 2026-08-20 the factor was not applied, which was only harmless while every
 case tested had `refactor = 1`. See [HOMOLOGATION.md](HOMOLOGATION.md) §4u.
 
+### The origin of the report: `-O g`
+
+```
+drvec file p q r -case 2 -estwin 84 -f 4 -O -1
+```
+
+The estimation sample and the origin of the forecast report are two independent
+choices, as in drtran and drvarma. `-O g` puts the origin at observation `g` of
+the `.inp`; `-O -1` at the current end of the data. The parameters and σ² stay
+those of the estimation, and the residuals up to the origin come from the data
+cut at the origin. With `-estwin E -O -1` this is **tracking**: observations
+have arrived after the window, the model is the same, the ERR column of fuf's
+table carries their one-step errors and the forecast leaves from the last one.
+Without `-O` the report leaves from the end of the estimation sample, as
+before. Needs `-f H`.
+
 ### Out of sample: `-estwin E -f H`
 
 ```

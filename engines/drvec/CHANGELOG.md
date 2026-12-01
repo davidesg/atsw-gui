@@ -7,6 +7,42 @@ publicación: `v*`.
 
 ## 0.14 — sin publicar
 
+### El banco de previsión, vuelto a medir tras BUG-68 (HOMOLOGATION §4y)
+
+- Con `q = 0` no se mueve ningún número. Con `q = 1` y la clase MA libre, el
+  VEC gana a su peldaño diagonal en 4/9, 4/9, 3/9 y 3/9 de los casos
+  (h = 1 a 4); con la evaluación anterior salía 6/9, 6/9, 6/9 y 5/9. Con
+  `-marow`, 1/9. El texto de §4t no se ha revisado.
+- `tools/forecast_vs_univariate.py` había dejado de medir: no encontraba el
+  tamaño de la muestra en el `.out`, saltaba los nueve casos e imprimía
+  «VEC wins 0/0». Arreglado, y la batería comprueba que encuentra sus casos.
+
+### `-O g`: el origen del informe de previsión
+
+- El informe de `-f H` salía siempre del final de la muestra de estimación.
+  `-O g` pone su origen en la observación `g` del `.inp`, y `-O -1` en el
+  final actual de los datos, con los parámetros y la σ² de la estimación y
+  los residuos calculados con los datos cortados en el origen. Es la misma
+  opción, con la misma semántica, que en drtran y drvarma.
+- Con `-estwin E -O -1` es el seguimiento: observaciones nuevas, el mismo
+  modelo, sus errores a un paso en la columna ERR y la previsión desde el
+  último dato. Sin `-O` no cambia nada.
+### BUG-68: la evaluación fuera de muestra veía los datos posteriores a cada origen
+
+- `-estwin E -f H` obtenía los residuos en UNA pasada de `elf` sobre toda la
+  muestra, con los parámetros de la ventana. El residuo exacto en el origen
+  depende de los datos posteriores, también de los que se iban a puntuar, así
+  que los errores publicados eran demasiado pequeños: en visón-rata
+  almizclera, un RMSE entre un 5 % y un 17 % menor en la serie no
+  estacionaria. La vara de medir (el sistema diagonal, que puntúa drvarma)
+  corta los datos en cada origen: el VEC se medía con ventaja.
+- Ahora `Ybar` y los residuos se rehacen en cada origen con los datos
+  cortados ahí y los parámetros fijos, como en drtran y drvarma. **Cambian
+  `<base>.recursive` y el resumen de la evaluación**; el ajuste, `-f` y lo
+  demás no cambian.
+- Solo muerde con parte MA (q > 0): con q = 0 la recursión no lee residuos
+  y las dos evaluaciones dan lo mismo.
+
 ### La tabla de previsión de fuf en el `.out`
 
 - `-f H` escribe, después de su tabla, el FORECAST REPORT de fuf por serie,

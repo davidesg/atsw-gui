@@ -5,8 +5,9 @@ Maximum-likelihood estimation, diagnostics and forecasting of **vector ARMA
 adjustment, impulse-response / variance-decomposition analysis, and
 fixed-parameter recursive (multi-origin) forecasting.
 
-A command-line program (`drvarma`) and an optional GTK graphical front-end
-(`drvarma_gui`).
+A command-line program (`drvarma`). Its window is SIM (`gui/sim` in this
+repository), which runs this engine; the engine's own GTK front-end was
+retired in November 2026.
 
 ## License
 
@@ -34,22 +35,17 @@ relied on NR routines (eigenvalues, SVD) now uses the GNU Scientific Library
 | Component | Needs |
 |-----------|-------|
 | `drvarma` (CLI) | **GSL** (`libgsl`, `libgslcblas`), **GLib 2.0**, libm, a C compiler |
-| `drvarma_gui` (GUI) | the above **+ GTK+ 3.0** |
 
-`pkg-config` is used to locate GSL and GTK+. On Debian/Ubuntu:
+`pkg-config` is used to locate GSL. On Debian/Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config libgsl-dev libglib2.0-dev libgtk-3-dev
+sudo apt install build-essential pkg-config libgsl-dev libglib2.0-dev
 ```
-
-(The GTK package is only required for the GUI.)
 
 ## Build
 
 ```sh
-make            # build both drvarma and drvarma_gui
-make drvarma    # CLI only (no GTK needed)
-make gui        # GUI only
+make            # build bin/drvarma
 make clean      # remove objects and binaries
 make help       # list all targets
 ```
@@ -71,19 +67,25 @@ the regular AR and MA orders. Results are written to `file.out` (and
 |--------|---------|
 | `-mean` | estimate a mean / drift term |
 | `-diagar` / `-diagma` / `-diagcov` | restrict AR / MA / innovation covariance to diagonal |
-| `-m 1\|2` | exact (1, default) or approximate (2) maximum likelihood |
+| `-m 1\|2` | exact maximum likelihood: ξ truncated at 1e-3 (1, default) or untruncated (2) |
+| `-lik elf\|shea\|both` | the likelihood: Mauricio's AS 311 (default), Shea's AS 242, or elf checked against Shea |
+| `-hessian fd\|bfgs` | standard errors from fdhess at the optimum (default) or from the BFGS Hessian |
 | `-twostep` | two-step (Hannan–Rissanen) initialization (only with q>0) |
-| `-deseason [auto\|force]` | harmonic seasonal adjustment of the raw series (auto = only significant series; default mode auto) |
-| `-scale factor` | rescale the series after Box-Cox (**default 100**); improves the conditioning of the convergence criteria; forecasts are inverted back to original units |
+| `-deseason [auto\|force]` | harmonic seasonal adjustment on the Box-Cox scale: Box-Cox, then d=1, then the harmonics (auto = only significant series; default mode auto) |
+| `-scale factor` | rescale the series after Box-Cox (**default 100**); improves the conditioning of the convergence criteria; forecasts are inverted back to original units. On this path the Box-Cox is (y^λ − 1)/λ also with λ = 1 (y − 1); the ladder uses fue's, refactor·y |
 | `-forecast N` | forecast N periods ahead → `file.forecast` |
 | `-estwin N` | estimate parameters on the first N raw observations, then write `file.recursive` with **fixed-parameter** forecasts from every origin to the end of the data (use with `-forecast`); enables out-of-sample comparison across origins without re-estimating |
+| `-O g` | origin of the forecast report: observation `g` of the first series, or `-1` for the end of the data; the parameters and σ² stay the estimation's (with `-estwin N -O -1`: tracking) |
 | `-volexp [α window]`, `-volmov [window]` | exponential / moving-window volatility |
 
 ### The ladder: fue's files as input (5.0)
 
 ```
 drvarma A.pre B.pre [C.pre ...] p q [-diagcov] [-redet] [-fixarma] [-m 1|2] [-o NAME]
-                                    [-forecast H [-estwin N]]
+                                    [-forecast H [-estwin N] [-O g]] [-irfboot N]
+                                    [-lik elf|shea|both] [-hessian fd|bfgs]
+                                    [-links "A<-B,..."] [-zero "AR1[A<-B],..."]
+                                    [-start zero|ols]
 drvarma -split FILE[.inp] [-mean] [-harmonics] [-ar P] [-ma Q] [-scale F] [-dir DIR]
 ```
 
@@ -96,12 +98,22 @@ terms, differencing, mean and ARMA factors). The VARMA keeps each model on
 its **diagonal**; `p` and `q` are the orders of the **cross** dynamics. Before
 anything cross is estimated, the diagonal gate checks that the joint cast
 reproduces the univariate models exactly, and stops the program if it does
-not. Deterministic terms stay at the `.pre` values unless `-redet`. The series
+not. Deterministic terms stay fixed unless `-redet` (all of them) or
+`-det LIST` (a class, a series' class or single terms by name); `-detbase`
+says where the fixed ones stay (the file's values, or the gate's).
+`-route v` is the vector first (Tiao and Box), through the same gate: past
+it, each series' regular ARMA is replaced by a free AR(p)/MA(q), so the
+whole VARMA(p,q) matrix is free, and its seasonal factors multiply its row. The series
 must share their frequency and their last date (BUG-2). `-forecast H` forecasts
 every series in its level, and `-estwin N` adds fixed-parameter forecasts from
 every origin, with an out-of-sample evaluation: the univariate models (the
-diagonal system) are the yardstick a VARMA has to beat. See
-`docs/DESIGN-v5-ladder.md`.
+diagonal system) are the yardstick a VARMA has to beat. `-start ols` seeds
+the relation (the cross AR terms and Q's covariances) with the original
+drvarma's least squares. It is the default with q = 0; with an MA (q > 0)
+the default start is zero. See
+`docs/DESIGN-v5-ladder.md` and, for the architecture of the ladder in the C
+and in the Python port and what is homologated between them,
+drvarma-python's `docs/ARCHITECTURE.md`.
 
 ### Input file format (`.inp`)
 
@@ -133,18 +145,17 @@ drvarma data/models_group1/IPC3 3 0 -mean -deseason auto -forecast 24
 
 ## Graphical interface
 
-```sh
-bin/drvarma_gui
-```
-
-Load a whitespace-separated numeric data file (one column per series; the GUI
-assigns generic names `y1, y2, …`), choose the options, generate the `.inp` and
-run the engine.
+The window for these models is SIM (`gui/sim`, `sim_gui`), built from the
+repository root. It runs this engine on the ladder's files.
 
 ## Repository layout
 
 - `src/`, `include/` — engine sources and headers.
-- `gui/` — GTK front-end (plus Johansen / VECM cointegration helpers).
+- `gui/` — `seasonal_detection.c` only (the harmonic seasonal detection the
+  `.inp` path's `-deseason auto` uses). The GTK front-end is gone.
+- `tests/` — the batteries: `banco` (the `.inp` path), `escalera` (the
+  ladder), `rutas` (the routes; long, not in `make check`). `bugs/` — one
+  repro per bug of `BUGS.md`.
 - `data/` — example datasets and case studies.
 - `cases/` — reference-model evaluation scripts and outputs.
 - `MODELS_PLAN.md`, `MODELS_RESULTS.md` — reference-model battery (plan + results).

@@ -201,7 +201,7 @@ int report_write_pdf( const char *filename, FDFig *graph, const char *name,
    label[2] = "Std";
    label[3] = ( freq == 4 ) ? "QUART" : "MONT";
    label[4] = "Std";
-   label[5] = "ANUAL";
+   label[5] = "ANNUAL";
    label[6] = "Std";
    label[7] = "ERR";
    for ( i = 0; i < NCOL; i++ ) unit[i] = "";

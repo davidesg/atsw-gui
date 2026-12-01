@@ -1852,3 +1852,55 @@ objective is far from quadratic at that scale. A step study (Richardson
 extrapolation over a few `eta`, or the analytic score of the concentrated
 likelihood) is what would settle it. Until then the `.out` could say how many
 digits of the s.e. are determined.
+
+---
+
+## BUG-68 — the rolling evaluation (`-estwin`) took its residuals from the whole sample: each forecast had seen the data after its origin
+
+**Status: FIXED** (found and fixed 2026-11-29, on 0.14, while adding `-O`).
+
+**What it is.** `rolling_eval` estimates once on `1..E`, holds the parameters
+and forecasts from every origin `E..n−H`. The recursion needs the residuals up
+to the origin. They were obtained in ONE pass: `Ybar` rebuilt over the whole
+sample and `elf` called once with `atf = TRUE`, under a comment that said "No
+information is brought forward". It is brought forward: `elf`'s residual at
+`t` is the expectation of the shock given all the data it is handed, so the
+residual at the origin had already seen the observations the forecast was
+about to be scored against.
+
+**How it was found.** By adding `-O g`, which forecasts from an origin with the
+data cut there: at the end of the window the two forecasts of the same program
+disagreed (13.447 in `<base>.recursive`, 13.374 in `<base>.forecast`).
+
+**What it cost.** The out-of-sample errors drvec published were too small.
+Mink-muskrat, `2 1 1 -case 2 -f 4 -estwin 45`, 13 origins, RMSE:
+
+| series | h | published | with the data cut at each origin | ratio |
+|---|---|---|---|---|
+| muskrat | 1 | 0.3351 | 0.3541 | 0.95 |
+| muskrat | 2 | 0.4525 | 0.5256 | 0.86 |
+| muskrat | 3 | 0.5901 | 0.7075 | 0.83 |
+| muskrat | 4 | 0.7335 | 0.8625 | 0.85 |
+| mink | 1 | 0.3242 | 0.3449 | 0.94 |
+| mink | 2 | 0.5470 | 0.5556 | 0.98 |
+| mink | 3 | 0.5817 | 0.5818 | 1.00 |
+| mink | 4 | 0.5257 | 0.5102 | 1.03 |
+
+It is the measurement the suite uses to decide whether a VEC earns its
+parameters, and its yardstick -- the diagonal system, scored by drvarma -- cuts
+the data at each origin. The VEC was being measured with an advantage. drtran
+and drvarma never had this.
+
+**Where it bites.** Only where the forecast recursion reads residuals, that
+is, with an MA part (q > 0). With q = 0 the two evaluations are the same
+number for number, and the port's stored q = 0 cases did not move.
+
+**Repro.** `sh tests/repro/repro.sh 68` (exit 1 while open): changing only the
+last datum moves the forecast from origin 45, and the evaluation disagrees
+with the program's own forecast from the window end.
+
+**Fix.** At each origin `Ybar` and the residuals are rebuilt on `1..o`, with
+the parameters held: one `elf` per origin. `<base>.recursive` and the summary
+change; the fit, `-f` and everything else do not. The port (drvec-python)
+follows.
+

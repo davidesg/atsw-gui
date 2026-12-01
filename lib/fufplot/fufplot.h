@@ -16,7 +16,7 @@
 /* The graph of the forecasts: two panels, one over the other.
  *
  *   above  the last L observed values and the L forecasts, with their
- *          band of one standard deviation (title, e.g. "LRC anual (%)")
+ *          band of one standard deviation (title, e.g. "Annual LRC (%)")
  *   below  the last L residuals, as impulses, with the zero line and the
  *          band of two standard deviations ("ERR")
  *

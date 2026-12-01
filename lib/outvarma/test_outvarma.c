@@ -12,6 +12,12 @@
  *   noopt.out      0 0 -diagcov con un .pre retocado:  «no es un optimo»
  *   noeval.out     0 0, el caso de drvarma BUG-0009: el diagonal no se
  *                  puede evaluar y el MA de y2 esta en la pared
+ *   rutav.out      2 0 -route v -zero "phi_MINK[B^2],AR2[MINK<-MUSKRAT]"
+ *   ech.out        0 0 -echelon 1,0                    la forma echelon
+ *   busca.out      0 0 -echelon search                 la tabla, sin modelo
+ *   factor.out     IPI e IPC, 1 0 -route v -factortest (IPI: AR estacional)
+ *   sinfactor.out  IPC y WTI, igual: no hay factor que contrastar
+ *   det.out        IPC y WTI, 1 0 -det interv          nombres con blancos
  *
  * Lo que se exige son sobre todo HECHOS DE FORMA (cuantos parametros, que
  * series, que la puerta pasa, que las bandas rodean al nivel, que el .out y
@@ -302,6 +308,85 @@ static void boot( const char *dir )
    ok( b.lo[1][0][0] == 0 && b.hi[1][0][0] == 0, "el cero de Cholesky, sin banda" );
 }
 
+/* La ruta V (-route v) con un cero propio y uno cruzado: la cabecera no
+   lleva «p=» y antes se leia p = q = 0.                                  */
+static void rutav( const char *dir )
+{
+   printf( "rutav.out\n" );
+   ok( ov_parse_file( en( dir, "rutav.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( v.ruta == 'V' && v.p == 2 && v.q == 0, "ruta V, p = 2, q = 0 (de «VARMA(2,0), route V»)" );
+   ok( v.lr_sin_cruzados, "la LR es contra el mismo modelo sin cruzados" );
+   ok( strstr( v.ceros, "phi_MINK[B^2]" ) && strstr( v.ceros, "AR2[MINK<-MUSKRAT]" ),
+       "los ceros, propio y cruzado" );
+   ok( ov_param( &v, "phi_MUSKRAT[B^1]" ) && ov_param( &v, "phi_MUSKRAT[B^2]" ) &&
+       ov_param( &v, "phi_MINK[B^1]" ) && !ov_param( &v, "phi_MINK[B^2]" ),
+       "lo propio es el AR(2) del vector, sin el cero" );
+   ok( ov_param( &v, "AR1[MUSKRAT<-MINK]" ) && !ov_param( &v, "AR2[MINK<-MUSKRAT]" ),
+       "los cruzados, sin el cero" );
+   ok( v.nnotas_ruta == 3 && strstr( v.notas_ruta[0], "MUSKRAT" ) &&
+       strstr( v.notas_ruta[0], "does not contain it" ), "tres notas del bloque, cada una entera" );
+   ok( !strncmp( v.arranque, "ols", 3 ), "el arranque de los cruzados: ols" );
+   ok( v.tiene_lr && v.lr_df == 4, "la LR, df = 4" );
+}
+
+/* La forma echelon con indices 1,0: AR0 y lo propio por su indice. */
+static void ech( const char *dir )
+{
+   printf( "ech.out\n" );
+   ok( ov_parse_file( en( dir, "ech.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( v.ruta == 'E' && v.nindices == 2 && v.indices[0] == 1 && v.indices[1] == 0,
+       "forma echelon, indices 1,0" );
+   ok( v.p == 1 && v.q == 1, "p = q = el mayor indice" );
+   ok( v.lr_sin_cruzados, "la LR es contra el mismo modelo sin cruzados" );
+   ok( ov_param( &v, "AR0[MINK<-MUSKRAT]" ) && ov_param( &v, "theta_MUSKRAT[B^1]" ) &&
+       ov_param( &v, "MA1[MUSKRAT<-MINK]" ), "AR0, el MA propio y el MA cruzado" );
+   ok( v.nnotas_ruta == 2, "dos notas del bloque" );
+   ok( v.tiene_logl && !v.busqueda, "un modelo estimado, no una busqueda" );
+}
+
+/* -echelon search: la tabla y la eleccion, sin modelo. */
+static void busca( const char *dir )
+{
+   int i, min = 0;
+   printf( "busca.out\n" );
+   ok( ov_parse_file( en( dir, "busca.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( v.busqueda && v.ruta == 'E', "es una busqueda de indices" );
+   ok( !v.tiene_logl && v.npar == 0, "sin modelo estimado" );
+   ok( v.ncand == 16, "16 candidatos (indices hasta 3, dos series)" );
+   ok( v.busqueda_var > 0 && v.busqueda_obs > 0, "el VAR largo y las observaciones" );
+   ok( !strcmp( v.criterio_busqueda, "SC" ) && !strcmp( v.otro_criterio, "HQ" ),
+       "elige por SC; dice lo de HQ" );
+   for ( i = 1; i < v.ncand; i++ ) if ( v.cand[i].sc < v.cand[min].sc ) min = i;
+   ok( v.ncand && !strcmp( v.cand[min].indices, v.elegido ), "lo elegido es el SC minimo de la tabla" );
+   ok( !strcmp( v.cand[0].indices, "0,0" ) && v.cand[0].dim == 0, "el primero, 0,0 sin parametros" );
+}
+
+/* -factortest con IPI (AR estacional) e IPC por la ruta V; y sin factor. */
+static void factor( const char *dir )
+{
+   printf( "factor.out\n" );
+   ok( ov_parse_file( en( dir, "factor.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( v.factor == 1, "el factor de fila, contrastado" );
+   ok( v.factor_df > 0 && v.factor_npar_sin == v.factor_npar_con + v.factor_df, "df = los parametros de mas" );
+   okf( v.factor_lr, 2 * ( v.factor_logl_sin - v.factor_logl_con ), 2e-3, "LR = 2 (logL sin - logL con)" );
+   ok( v.factor_p >= 0 && v.factor_p <= 1, "su p" );
+   ok( ov_parse_file( en( dir, "sinfactor.out" ), &v ) == 0 && v.factor == 2,
+       "sin factores estacionales: no hay factor que contrastar" );
+}
+
+/* -det interv: los deterministas estimados tienen blancos en el nombre. */
+static void det( const char *dir )
+{
+   const OvParam *x;
+   printf( "det.out\n" );
+   ok( ov_parse_file( en( dir, "det.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( v.ruta == 'U' && v.det_reestimados && strstr( v.deterministas, "interv" ),
+       "ruta U, intervenciones reestimadas" );
+   x = ov_param( &v, "w0_IPC[step 8 1990]" );
+   ok( x && x->tiene_se, "w0_IPC[step 8 1990], entero y con su error tipico" );
+   ok( ov_param( &v, "log(Q[WTI]/Q[IPC])" ) != NULL, "log(Q[WTI]/Q[IPC]), con dos corchetes" );
+}
+
 int main( int argc, char **argv )
 {
    if ( argc != 2 ) { fprintf( stderr, "uso: test_outvarma DIR\n" ); return 2; }
@@ -314,6 +399,11 @@ int main( int argc, char **argv )
    noopt( argv[1] );
    noeval( argv[1] );
    boot( argv[1] );
+   rutav( argv[1] );
+   ech( argv[1] );
+   busca( argv[1] );
+   factor( argv[1] );
+   det( argv[1] );
    printf( "outvarma: %d fallos\n", fallos );
    return fallos ? 1 : 0;
 }

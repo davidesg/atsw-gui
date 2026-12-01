@@ -164,7 +164,7 @@ static gboolean lanza( Sim *m, int paso )
 
     snprintf( hor, sizeof hor, "%d", gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(P->s_hor) ) );
     snprintf( win, sizeof win, "%d", gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(P->s_win) ) );
-    if (paso == 3) { mo.p = mo.q = 0; mo.diagcov = 1; }
+    if (paso == 3) sis_modelo_vara( &m->mod, &mo );   /* la vara: por la U, en diagonal */
     salida = g_strdup_printf( "%s%s", P->base, sufijo( paso ) );
     if (P->es_vec && paso < 3) {
         /* drvec: -f H [-estwin E-1] delante de «-name NOMBRE»; E-1 filas de

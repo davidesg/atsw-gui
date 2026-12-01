@@ -77,8 +77,9 @@ un número del motor en una prueba de la GUI, con tolerancia.
 
 ## 4. Lo nuevo en la salida (`.out`)
 
-El lector (`lib/outvarma`) sigue leyendo lo de siempre; estas líneas y
-bloques son nuevos y hoy los ignora.
+El lector (`lib/outvarma`) los lee desde la fase 1 de la ruta V en la GUI
+(`docs/ESTUDIO-ruta-v.md`, 1-dic-2026). Antes la cabecera de la V y la de
+la forma echelon le daban p = q = 0.
 
 | dónde | texto |
 |---|---|

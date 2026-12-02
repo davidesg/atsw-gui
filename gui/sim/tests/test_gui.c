@@ -559,8 +559,10 @@ int main( int argc, char **argv )
     {
         int casan, n = filas_con_dm( m->pv.l_eval, &casan );
         gchar *q = g_strdup_printf( "%d filas con DM, %d casan", n, casan );
-        check( n == 8 && casan == 8, "Diebold-Mariano en las 8 filas (los pares dan el RMSE de drvarma), "
-               "con el signo del cociente", q );
+        /* lib/fcomp no contrasta con n/h < FC_NEFF_MIN: de los 4 horizontes
+           lo tienen 2 por serie                                          */
+        check( n == 4 && casan == 4, "Diebold-Mariano en las 4 filas con n/h de al menos 5 (los pares dan el "
+               "RMSE de drvarma), con el signo del cociente; las otras, sin contraste", q );
         g_free( q );
     }
     check( contiene( etiqueta( m->pv.ver_eval ), "Diebold-Mariano" ), "y el veredicto lo cuenta",
@@ -1090,8 +1092,8 @@ int main( int argc, char **argv )
         {
             int casan, n = filas_con_dm( j->pv.l_eval, &casan );
             gchar *q = g_strdup_printf( "%d filas con DM, %d casan", n, casan );
-            check( n == 16 && casan == 16, "con un VEC, Diebold-Mariano en las 16 filas, con el signo "
-                   "del cociente", q );
+            check( n == 8 && casan == 8, "con un VEC, Diebold-Mariano en las 8 filas con n/h de al menos 5, "
+                   "con el signo del cociente; las otras, sin contraste", q );
             g_free( q );
         }
         check( !gtk_widget_get_visible( j->pv.b_boot ) || !gtk_widget_get_visible(

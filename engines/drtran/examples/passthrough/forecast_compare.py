@@ -18,20 +18,25 @@ import pandas as pd
 from scipy.stats import t
 
 
+NEFF_MIN = 5      # sin contraste por debajo de este n efectivo (N/h)
+
+
 def dm(lossA, lossB, h):
     """Diebold-Mariano sobre la diferencia de pérdidas cuadráticas d=lossA-lossB.
-    HAC rectangular hasta el retardo h-1 y corrección HLN. dbar>0 => B mejor."""
+    HAC rectangular hasta el retardo h-1 y corrección HLN. dbar>0 => B mejor.
+    Sin contraste (nan, nan) con menos de NEFF_MIN previsiones independientes
+    (N/h) o si la HAC no es positiva: como lib/fcomp."""
     d = np.asarray(lossA, float) - np.asarray(lossB, float)
     N = d.size
+    if N < 2 or N < NEFF_MIN * h:
+        return float("nan"), float("nan")
     dbar = d.mean()
     dc = d - dbar
     lrv = float(dc @ dc) / N
     for k in range(1, h):
         lrv += 2.0 * float(dc[k:] @ dc[:-k]) / N
-    if lrv <= 0:                      # varianza degenerada: cae a la iid
-        lrv = float(dc @ dc) / N
-        if lrv <= 0:
-            return float("nan"), float("nan")
+    if lrv <= 0:                      # sin contraste; no se cae a la iid
+        return float("nan"), float("nan")
     stat = dbar / np.sqrt(lrv / N)
     stat *= np.sqrt(max((N + 1 - 2 * h + h * (h - 1) / N) / N, 1e-9))   # HLN
     return float(stat), float(2.0 * t.sf(abs(stat), df=N - 1))

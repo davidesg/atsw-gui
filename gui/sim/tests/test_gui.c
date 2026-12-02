@@ -98,10 +98,10 @@ static gboolean espera( Sim *m, int segundos )
 {
     gint64 hasta = g_get_monotonic_time() + (gint64) segundos * G_USEC_PER_SEC;
     pump( 20 );
-    while ((m->pp.corriendo || m->pr.corriendo || m->pe.corriendo || m->pv.corriendo || m->pd.corriendo) &&
+    while ((m->pp.corriendo || m->pr.corriendo || m->pe.corriendo || m->pv.corriendo || m->pd.corriendo || m->vv.corriendo) &&
            g_get_monotonic_time() < hasta) pump( 20 );
     pump( 50 );
-    return !m->pp.corriendo && !m->pr.corriendo && !m->pe.corriendo && !m->pv.corriendo && !m->pd.corriendo;
+    return !m->pp.corriendo && !m->pr.corriendo && !m->pe.corriendo && !m->pv.corriendo && !m->pd.corriendo && !m->vv.corriendo;
 }
 
 /* Las filas de la evaluacion con Diebold-Mariano (columna 6), y en cuantas
@@ -585,6 +585,55 @@ int main( int argc, char **argv )
     printf( "estructura      : %s\n", etiqueta( m->pd.ver_red ) );
     pulsa( boton( m->ventana, "Quitar los ceros" ) );
     check( !m->mod.zero[0], "«Quitar los ceros» deja libres todos los coeficientes", m->mod.zero );
+
+    /* --- identificar por el vector (docs/ESTUDIO-ruta-v.md, fase 3) ------ */
+    check( vector_ordenes( m, 3 ) && espera( m, 300 ), "la tabla de órdenes por la ruta V corre", NULL );
+    check( m->vv.pmax == 3 && m->vv.fila[1].ok && m->vv.fila[1].npar == 7 &&
+           fabs( m->vv.fila[2].logl + 568.855547 ) < 0.01 && m->vv.fila[2].npar == 11,
+           "VAR(1..3) por la V: k = 7 y 11, logL(2) = -568.86 (la estimación de la fase 2)",
+           etiqueta( m->vv.tabla ) );
+    printf( "%s", etiqueta( m->vv.tabla ) );
+    check( contiene( etiqueta( m->vv.tabla ), "uni" ) && m->vv.npar_diag > 0,
+           "la diagonal (la puerta) va aparte, sin LR", etiqueta( m->vv.tabla ) );
+    check( m->vv.fila[1].tiene_sc && m->vv.fila[1].df_sc == 3,
+           "cada VAR con su LR contra el mismo sin cruzados (VAR(1): 3 gl)", NULL );
+    check( m->vv.p_lr == 3 && contiene( etiqueta( m->vv.ver_ordenes ), "VAR(4)" ),
+           "los dos pasos son significativos: VAR(3), y puede hacer falta VAR(4)",
+           etiqueta( m->vv.ver_ordenes ) );
+    printf( "órdenes         : %s\n", etiqueta( m->vv.ver_ordenes ) );
+    check( gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(m->vv.s_usar_p) ) == 3,
+           "se propone llevar el p de la LR", NULL );
+    check( vector_buscar( m, 3, "SC" ) && espera( m, 300 ), "la búsqueda de índices corre", NULL );
+    check( m->vv.bus && m->vv.bus->ncand == 16 && !strcmp( m->vv.bus->elegido, "3,1" ) &&
+           contiene( etiqueta( m->vv.tabla_ind ), "3,1" ),
+           "16 candidatos, y SC elige 3,1", etiqueta( m->vv.tabla_ind ) );
+    check( vector_usar_indices( m, FALSE ) && m->mod.ruta == SIS_RUTA_E &&
+           m->mod.indices[0] == 3 && m->mod.indices[1] == 1,
+           "«Al modelo»: la forma echelon 3,1", NULL );
+    pump( 60 );
+    check( contiene( etiqueta( m->pm.orden ), " 0 0 -echelon 3,1 " ), "la orden lleva los índices",
+           etiqueta( m->pm.orden ) );
+    check( vector_usar_var( m, 2 ) && m->mod.ruta == SIS_RUTA_V && m->mod.p == 2 && m->mod.q == 0,
+           "«Al modelo»: VAR(2) por la V", NULL );
+    pump( 60 );
+    check( !g_strcmp0( gtk_stack_get_visible_child_name( GTK_STACK(m->vv.pila) ), "v" ),
+           "con la ruta V, la página 3 enseña el vector", NULL );
+    check( contiene( etiqueta( m->pm.orden ), " 2 0 -route v -o " ), "la orden del VAR(2) por la V",
+           etiqueta( m->pm.orden ) );
+    {
+        gchar *pu = g_strdup( m->vv.firma );
+        vector_libera( m );
+        vector_desde( m );
+        check( m->vv.pmax == 3 && m->vv.bus && !strcmp( m->vv.bus->elegido, "3,1" ) && m->vv.p_lr == 3,
+               "al abrir el sistema se releen la tabla y la búsqueda", NULL );
+        g_free( pu );
+    }
+    m->mod.ruta = SIS_RUTA_U;
+    memset( m->mod.indices, 0, sizeof m->mod.indices );
+    sim_refresca( m );
+    pump( 60 );
+    check( !g_strcmp0( gtk_stack_get_visible_child_name( GTK_STACK(m->vv.pila) ), "u" ),
+           "de vuelta a la U, la CCF de la puerta", NULL );
 
     /* --- la ruta V y la forma echelon (docs/ESTUDIO-ruta-v.md, fase 2) --- */
     gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_p), 2 );

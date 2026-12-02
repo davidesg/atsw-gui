@@ -107,6 +107,43 @@ typedef struct {
     int        version;       /* la de la puerta que se leyo; -1 ninguna   */
 } PagIdent;
 
+/* La pagina 3 por el VECTOR (la ruta V, Tiao y Box; docs/ESTUDIO-ruta-v.md
+ * §4.4): la tabla de ordenes del VAR por MV exacta y la busqueda de los
+ * indices de la forma echelon. vector.c                                 */
+#define VV_PMAX 12
+typedef struct {
+    int      p, npar, nobs, it, optim;
+    double   logl;
+    gboolean ok;              /* el .out se leyo y trae la logL            */
+    gboolean cero;            /* se reintento desde cero, y gano           */
+    gboolean debajo;          /* aun asi, por debajo del VAR(p-1)          */
+    gboolean tiene_sc;        /* la LR contra el mismo sin cruzados        */
+    double   lr_sc, p_sc;
+    int      df_sc;
+} VvFila;
+
+typedef struct {
+    GtkWidget *pila;          /* la pagina 3: la CCF (U) o el vector (V)   */
+    GtkWidget *ver_pide;
+    GtkWidget *s_pmax, *b_ordenes, *tabla, *ver_ordenes, *s_usar_p, *b_usar_var;
+    GtkWidget *s_nmax, *cb_crit, *b_buscar, *tabla_ind, *ver_indices;
+    GtkWidget *b_usar_ind, *b_usar_otro;
+    GtkWidget *b_parar;
+    VvFila     fila[VV_PMAX + 1];   /* fila[p], p = 1..pmax                */
+    int        pmax;          /* las filas que hay (0: ninguna)            */
+    int        p_lr, p_aic, p_bic;
+    double     logl_diag, aic_diag, bic_diag;   /* la puerta, aparte        */
+    int        npar_diag;
+    VarmaOut  *bus;           /* la busqueda de indices (en el monton)     */
+    /* lo que corre: 1 la tabla, 2 la busqueda                            */
+    int        que, cur, pmax_pedido;
+    gboolean   reintento;
+    gboolean   corriendo;
+    EngineJob *trabajo;
+    gchar     *firma;         /* las series de lo calculado                */
+    int        ruta_vista;    /* la ruta del modelo cuando se eligio la vista */
+} PagVector;
+
 /* La pagina 4: el modelo (N3). Lo que se mandara a drvarma en S4.      */
 typedef struct {
     GtkWidget *s_p, *s_q;
@@ -265,6 +302,7 @@ typedef struct {
     PagPuerta  pp;
     PagRango   pr;
     PagIdent   pi;
+    PagVector  vv;
     PagModelo  pm;
     SisModelo  mod;           /* el modelo que se va a estimar             */
     PagEstima  pe;
@@ -347,6 +385,24 @@ GtkWidget *identifica_pagina_new( Sim *m );
 void       identifica_refresca( Sim *m );
 /* Pasa lo marcado al modelo (pagina 4): los enlaces, p y Sigma. */
 void       identifica_al_modelo( Sim *m );
+
+/* vector.c: la pagina 3 por el vector (la ruta V y la forma echelon) */
+GtkWidget *vector_caja_new( Sim *m );
+void       vector_refresca( Sim *m );
+/* La tabla de ordenes: VAR(1..pmax) por la V, uno tras otro. TRUE si se
+ * lanzo; acaba con m->vv.corriendo a FALSE.                            */
+gboolean   vector_ordenes( Sim *m, int pmax );
+/* La busqueda de indices (-echelon search), criterio «SC» o «HQ».      */
+gboolean   vector_buscar( Sim *m, int nmax, const char *criterio );
+/* Al modelo: el VAR(p) por la V, o los indices elegidos (otro: los del
+ * otro criterio) por la forma echelon. TRUE si habia que llevar.       */
+gboolean   vector_usar_var( Sim *m, int p );
+gboolean   vector_usar_indices( Sim *m, gboolean otro );
+/* Al abrir el sistema: lo que ya estaba calculado en su carpeta.       */
+void       vector_desde( Sim *m );
+void       vector_libera( Sim *m );
+/* La ventana se cierra: para lo que corra y suelta los controles.     */
+void       vector_olvida( Sim *m );
 
 /* modelo.c */
 GtkWidget *modelo_pagina_new( Sim *m );

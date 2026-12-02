@@ -9,6 +9,19 @@ Versions up to 0.4 were maintained as directory snapshots (`drvarma_v.01` …
 
 ## [5.0.0] — unreleased
 
+### Added — `-matrices`: the identification by matrices
+
+After the gate, the tables of Jenkins and Alavi (1981, §3.3) and of Tiao and
+Box (1981, §4.1) on the gate's stationary series (those of `-echelon
+search`), and nothing else: R_k with Bartlett's standard errors, the partial
+correlation matrices S_k (Yule-Walker), Alavi's S_k(q) for q up to `-qmax`
+(default 2), their determinants with three or more series, and the stepwise
+autoregression with M(l), its p-value, AIC, diag Σ(l) and Φ_l with its
+t-ratios, each with its + − . symbols. To `K` lags, `-matrices K` (default
+max(6, frequency), within what the sample gives). It is the port's
+`identification_mv`, operation by operation: the battery checks it against
+the port on two systems to every printed digit. Give `0 0` as cross orders.
+
 ### Added — `-O g`: the origin of the forecast report
 
 The ladder already forecast with fixed parameters from every origin

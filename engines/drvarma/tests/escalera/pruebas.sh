@@ -724,6 +724,42 @@ grep -q "long VAR(1) by least squares" "$TMP/s1.out" && ! grep -q "ESTIMATED MOD
 [ $? -ne 0 ] && bien "-echelon search con ordenes cruzados distintos de 0 0 es un error" \
     || falla "-echelon search acepta p = 1"
 
+# 10i'. -matrices: la identificacion por matrices (Jenkins y Alavi; Tiao y
+#     Box) sobre las estacionarias de la puerta. Los numeros son los de
+#     identification_mv del porte (corr_matrices, partial_corr_matrices,
+#     q_partial_corr_matrices, stepwise_ar, determinants) sobre la w del
+#     sistema diagonal del porte: coinciden en todas las cifras impresas.
+mrow() { awk -v e="$2" -v k="$3" -v s="$4" '$1 == e && $2 == k && $3 == s {print $4, $5; exit}' "$1"; }
+mstep() { awk -v l="$2" '$1 == "M" && $2 == l {print $3, $5, $6, $7; exit}' "$1"; }
+"$BIN" ../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre 0 0 -matrices -o "$TMP/m1" > /dev/null 2>&1
+grep -q "61 observations, 6 lags" "$TMP/m1.out" && ! grep -q "ESTIMATED MODEL" "$TMP/m1.out" \
+    && bien "-matrices, almizclero y vison: 61 observaciones, 6 retardos; da las tablas y no estima" \
+    || falla "-matrices: la cabecera o la salida no es la esperada"
+set -- $(mrow "$TMP/m1.out" R 1 MUSKRAT)
+[ "${1:-}" = 0.2231 ] && [ "${2:-}" = -0.6430 ] && bien "-matrices: R_1 del porte" || falla "-matrices: R_1 ${1:-?} ${2:-?}"
+set -- $(mrow "$TMP/m1.out" S 2 MUSKRAT)
+[ "${1:-}" = -0.2070 ] && [ "${2:-}" = 0.3223 ] && bien "-matrices: S_2 del porte (Yule-Walker)" || falla "-matrices: S_2 ${1:-?} ${2:-?}"
+set -- $(mrow "$TMP/m1.out" "S(1)" 2 MUSKRAT)
+[ "${1:-}" = 0.2295 ] && [ "${2:-}" = 1.2728 ] && bien "-matrices: S_2(1) de Alavi, del porte" || falla "-matrices: S_2(1) ${1:-?} ${2:-?}"
+set -- $(mstep "$TMP/m1.out" 1)
+[ "${1:-}" = 66.5861 ] && [ "${3:-}" = 716.6634 ] && [ "${4:-}" = 762.070047 ] \
+    && bien "-matrices: M(1) = 66.5861, el AIC y la diagonal de Sigma(1) del porte" || falla "-matrices: M(1) ${1:-?} ${3:-?} ${4:-?}"
+set -- $(mstep "$TMP/m1.out" 2)
+[ "${1:-}" = 8.6620 ] && [ "${2:-}" = 0.0701 ] && bien "-matrices: M(2) = 8.6620, p = 0.0701" || falla "-matrices: M(2) ${1:-?} ${2:-?}"
+awk '$1 == "P" && $2 == 1 && $3 == "MUSKRAT" {print $6, $7}' "$TMP/m1.out" | grep -q "^0.06 -6.20$" \
+    && bien "-matrices: las t de Phi_1 del porte" || falla "-matrices: las t de Phi_1"
+grep -q "By M(l) at 5%, the last significant l: 1\." "$TMP/m1.out" \
+    && bien "-matrices: por M(l), l = 1" || falla "-matrices: la lectura de M(l)"
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -matrices -qmax 1 -o "$TMP/m3" > /dev/null 2>&1
+set -- $(mstep "$TMP/m3.out" 3)
+[ "${1:-}" = 18.1120 ] && [ "${2:-}" = 0.0339 ] \
+    && bien "-matrices, tres series mensuales (con factor de fila): 12 retardos, M(3) del porte" || falla "-matrices, tres series: M(3) ${1:-?}"
+awk '$1 == "D" && $2 == 1 {print $3, $4; exit}' "$TMP/m3.out" | grep -q "^-0.008837 -0.01038$" \
+    && bien "-matrices: los determinantes |R_1| y |S_1| del porte" || falla "-matrices: los determinantes"
+! grep -q "^  S(2)" "$TMP/m3.out" && bien "-matrices -qmax 1: solo S_k(1)" || falla "-matrices -qmax 1 escribe S_k(2)"
+"$BIN" "$EI" "$EW" 1 0 -matrices -o "$TMP/mx" > /dev/null 2>&1
+[ $? -ne 0 ] && bien "-matrices con ordenes cruzados distintos de 0 0 es un error" || falla "-matrices acepta p = 1"
+
 # 10j. -start echelon: la siembra de la etapa II de Lutkepohl y Poskitt. Es
 #     _echelon_start del porte: el mismo punto de partida (las mismas
 #     lambdas cuando hay que recoger las raices), las mismas iteraciones y

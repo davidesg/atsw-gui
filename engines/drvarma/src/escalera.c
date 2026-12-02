@@ -32,6 +32,7 @@
 /*****************************************************************************/
 
 #include "main.h"
+#include "matrices.h"
 #include "fue_pre_reader.h"
 #include "prewhiten.h"
 #include "escalera.h"
@@ -3003,6 +3004,11 @@ void escalera_usage(const char *prog)
            "             per candidate and a criterion (-criterion SC|HQ, default\n"
            "             SC), indices up to -nmax N (default 3). It gives the table\n"
            "             and stops: no maximum likelihood. Give 0 0 as cross orders\n");
+    printf("  -matrices [K] : the identification by matrices on the gate's stationary\n"
+           "             series (Jenkins and Alavi; Tiao and Box): R_k, S_k, S_k(q) for\n"
+           "             q up to -qmax Q (default 2), and the stepwise autoregression\n"
+           "             with M(l), to K lags (default max(6, frequency)). It gives\n"
+           "             the tables and stops. Give 0 0 as cross orders\n");
     printf("  -factortest : on route V, the LR of the row factor: the fitted model\n"
            "             against the same rows with every position the factor reaches\n"
            "             free (Tiao and Box's caveat on univariate operators)\n");
@@ -3066,6 +3072,7 @@ int escalera_main(int argc, char *argv[])
     const char *links_arg = NULL;
     const char *zero_arg = NULL, *ech_arg = NULL;
     int   ech_busca = 0, ech_nmax = 3, ech_sc = 1;
+    int   mat_pide = 0, mat_k = 0, mat_q = 2;     /* -matrices [K] [-qmax Q] */
     int   i, a, argi, met_esc = 1, p, q, rc = 0, fc_h = 0, estwin = 0;
     int   fc_origin = 0;               /* -O g: 0 = not given, -1 = data end */
     real  logL_uni[ESC_MAX + 1], s2_uni[ESC_MAX + 1], move[ESC_MAX + 1];
@@ -3119,6 +3126,11 @@ int escalera_main(int argc, char *argv[])
         else if (strcmp(argv[argi], "-echelon") == 0 && argi + 1 < argc &&
                  strcmp(argv[argi + 1], "search") == 0) { argi++; ech_busca = 1; }
         else if (strcmp(argv[argi], "-nmax") == 0 && argi + 1 < argc) ech_nmax = atoi(argv[++argi]);
+        else if (strcmp(argv[argi], "-matrices") == 0) {
+            mat_pide = 1;
+            if (argi + 1 < argc && argv[argi + 1][0] >= '0' && argv[argi + 1][0] <= '9') mat_k = atoi(argv[++argi]);
+        }
+        else if (strcmp(argv[argi], "-qmax") == 0 && argi + 1 < argc) mat_q = atoi(argv[++argi]);
         else if (strcmp(argv[argi], "-criterion") == 0 && argi + 1 < argc &&
                  (strcmp(argv[argi + 1], "SC") == 0 || strcmp(argv[argi + 1], "HQ") == 0))
             ech_sc = (strcmp(argv[++argi], "SC") == 0);
@@ -3177,6 +3189,11 @@ int escalera_main(int argc, char *argv[])
     if (ech_busca && (p != 0 || q != 0 || ech_nmax < 0 || ech_nmax > ESC_MAXLAG)) {
         printf("ERROR: -echelon search: give 0 0 as cross orders, and -nmax between 0 and %d\n",
                ESC_MAXLAG);
+        return 1;
+    }
+    if (mat_pide && (p != 0 || q != 0 || ech_busca || mat_k < 0 || mat_k > 48 || mat_q < 0 || mat_q > 6)) {
+        printf("ERROR: -matrices: give 0 0 as cross orders, not with -echelon search; up to 48 lags\n"
+               "       and -qmax from 0 to 6\n");
         return 1;
     }
     if (opt_start_ols == 2 && !ech_arg) {
@@ -3681,6 +3698,29 @@ int escalera_main(int argc, char *argv[])
         }
     }
     fit_free(&D);
+
+    /* [3a'] -matrices: pasada la puerta, las tablas de Jenkins y Alavi y de
+       Tiao y Box sobre las estacionarias de la puerta (matrices.c), y nada
+       mas. K por omision: max(6, la frecuencia), y que la muestra de.     */
+    if (mat_pide) {
+        int K = mat_k > 0 ? mat_k : (data_freq > 6 ? data_freq : 6), t2, c2;
+        int tope = (n_stat - 3) / (n_ser + 1);
+        double **ww;
+        char nm[ESC_MAX + 1][ESC_NAMELEN_M];
+        if (mat_k == 0 && K > tope) K = tope;
+        ww = (double **)calloc((size_t)n_stat, sizeof(double *));
+        for (t2 = 0; t2 < n_stat; t2++) {
+            ww[t2] = (double *)calloc((size_t)n_ser, sizeof(double));
+            for (c2 = 0; c2 < n_ser; c2++) ww[t2][c2] = w[c2 + 1][t2 + 1];
+        }
+        for (c2 = 0; c2 < n_ser; c2++) snprintf(nm[c2], ESC_NAMELEN_M, "%s", Ts[c2 + 1].name);
+        rc = tb_matrices(outputv, ww, n_stat, n_ser, nm, K, mat_q);
+        for (t2 = 0; t2 < n_stat; t2++) free(ww[t2]);
+        free(ww);
+        printf("Full results written to %s\n", outfile);
+        fclose(outputv);
+        return rc ? 1 : 0;
+    }
 
     /* [3a] -echelon search: pasada la puerta, la tabla de los indices, y nada
        mas. No estima por maxima verosimilitud.                            */

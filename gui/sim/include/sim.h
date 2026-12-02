@@ -123,6 +123,12 @@ typedef struct {
     GtkWidget *caja_vec;      /* r, el caso y la normalizacion             */
     GtkWidget *s_r, *cb_caso, *y1;   /* y1: una casilla por serie          */
     GtkWidget *ver_vec;       /* lo que dice la normalizacion, o que falta */
+    /* LA RUTA (docs/ESTUDIO-ruta-v.md §4.1): U, V o la forma echelon     */
+    GtkWidget *rb_ru, *rb_rv, *rb_re;
+    GtkWidget *indices;       /* la caja de los indices: uno por serie      */
+    GtkWidget *caja_enlaces;  /* los enlaces y sus botones (no en echelon) */
+    GtkWidget *cb_arranque, *c_factor;
+    GtkWidget *ver_ruta;      /* lo que cambia con la ruta                 */
     gchar     *series_y1;     /* las series cuando se fijo Y1: si cambian, Y1 vuelve a la de por omision */
     gboolean   leyendo;       /* rellenando los controles: no leerlos      */
 } PagModelo;
@@ -157,6 +163,7 @@ typedef struct {
     GtkWidget *ver_pide;
     GtkWidget *libreta;
     GtkWidget *ver_lr, *ver_hosking, *ver_jb, *ver_raices, *ver_optim;
+    GtkWidget *ver_ruta, *ver_factor;   /* las notas de la ruta V; el factor de fila */
     GtkWidget *l_par, *l_res;
     GtkWidget *t_sigma;
     GtkWidget *t_out;

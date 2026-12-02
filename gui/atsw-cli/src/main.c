@@ -3015,13 +3015,15 @@ static int caso_estima_sis( const char *path, const char *caso )
         js_par( t, "corrida", id ); g_string_append( t, ", " );
         js_par( t, "padre", k_desde ? k_desde : "" ); g_string_append( t, ", " );
         js_par( t, "clase", "VARMA" ); g_string_append( t, ", " );
+        g_string_append_printf( t, "\"ruta\": \"%c\", ", o->ruta ? o->ruta : 'U' );
         g_string_append_printf( t, "\"p\": %d, \"q\": %d, \"diagcov\": %s, ", mo->p, mo->q, mo->diagcov ? "true" : "false" );
         js_par( t, "enlaces", o->enlaces ); g_string_append( t, ", " );
         js_par( t, "optimizador", opt ); g_string_append( t, ", " );
         if ( o->tiene_logl ) { js_num( t, "logl", o->logl ); g_string_append( t, ", " ); }
         if ( o->tiene_lr )
             { js_num( t, "lr", o->lr ); g_string_append_printf( t, ", \"lr_df\": %d, ", o->lr_df );
-              js_num( t, "lr_p", o->lr_p ); g_string_append( t, ", " ); }
+              js_num( t, "lr_p", o->lr_p ); g_string_append( t, ", " );
+              g_string_append_printf( t, "\"lr_frente\": \"%s\", ", o->lr_sin_cruzados ? "sin_cruzados" : "univariantes" ); }
         if ( o->tiene_diag && o->diag.hosking.hay )
             { js_num( t, "hosking_p", o->diag.hosking.p ); g_string_append( t, ", " ); }
         if ( o->tiene_diag && o->diag.jb.hay )
@@ -3046,7 +3048,9 @@ static int caso_estima_sis( const char *path, const char *caso )
         g_string_append_printf( t, "  optimizador: %s%s%s\n", opt, o->criterio[0] ? " · " : "", o->criterio );
         if ( o->tiene_logl ) g_string_append_printf( t, "  log-verosimilitud exacta: %.6f\n", o->logl );
         if ( o->tiene_lr )
-            g_string_append_printf( t, "  frente a las univariantes (el diagonal): LR = %.4f, %d g.l., p = %.4f\n",
+            g_string_append_printf( t, "  %s: LR = %.4f, %d g.l., p = %.4f\n",
+                                    o->lr_sin_cruzados ? "frente al mismo modelo sin cruzados (ruta V)"
+                                                       : "frente a las univariantes (el diagonal)",
                                     o->lr, o->lr_df, o->lr_p );
         if ( o->tiene_diag && o->diag.hosking.hay )
             g_string_append_printf( t, "  Hosking (retardo %d): Q = %.2f, %d g.l., p = %.4f\n", o->diag.hosking_lag,
@@ -3135,6 +3139,12 @@ static int caso_simplifica( const char *path, const char *caso, const char *corr
         { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
           return falla( "%s/%s se paró en la pared de invertibilidad MA: sus t no son de un óptimo. Antes, otro "
                         "modelo.", caso, corrida ); }
+    /* caso-estima aun no pide la ruta V ni la forma echelon: la hija saldria
+       por la U, y no seria la simplificacion de cNN. Hasta entonces, sim_gui. */
+    if ( mo->ruta != SIS_RUTA_U )
+        { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
+          return falla( "%s/%s va por la %s, y atsw-cli todavía no estima por ella: simplifícalo en sim_gui.",
+                        caso, corrida, mo->ruta == SIS_RUTA_E ? "forma echelon" : "ruta V" ); }
     z = g_string_new( mo->zero );
     for ( i = 0; i < v->npar; i++ )
         {
@@ -3212,6 +3222,10 @@ static int caso_estructura( const char *path, const char *caso, const char *corr
     if ( sis_del_caso( p, c, sis, why, sizeof why ) != 0 ||
          varma_de_corrida( p, caso, corrida, sis, mo, v, out, sizeof out, why, sizeof why ) != 0 )
         { g_free( v ); g_free( mo ); g_free( sis ); g_free( p ); return falla( "%s", why ); }
+    if ( mo->ruta == SIS_RUTA_E )
+        { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
+          return falla( "%s/%s es una forma echelon: sus cruzados los dicen los índices, no los enlaces. La "
+                        "estructura se contrasta por la ruta V o la U.", caso, corrida ); }
     if ( mo->p + mo->q == 0 || sis_enlaces( mo, sis->n ) == 0 )
         { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
           return falla( "%s/%s no tiene dinámica cruzada: no hay qué contrastar.", caso, corrida ); }

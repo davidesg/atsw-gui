@@ -92,6 +92,7 @@ int sis_anade( Sistema *s, const char *ruta, char *why, size_t n )
    x->media    = tm.Imu != 0 || tm.mu != 0;
    ordenes( x->ar, sizeof x->ar, tm.NumAr1, tm.p1, tm.NumAr2, tm.p2, tm.sper );
    ordenes( x->ma, sizeof x->ma, tm.NumMa1, tm.q1, tm.NumMa2, tm.q2, tm.sper );
+   x->factor_fila = tm.NumAr2 + tm.NumMa2 + tm.NumAr1f + tm.NumMa1f > 0;
    s->n++;
    free_fue_pre( &tm, &ts, dm );
    return 0;
@@ -387,6 +388,14 @@ int sis_parametros_cruzados( const SisModelo *mo, int m )
       for ( c = 0; c < m; c++ )
          if ( r != c ) n += ( mo->indices[r] - ech_ar_desde( mo, r, c ) + 1 ) + mo->indices[r];
    return n + ( mo->diagcov ? 0 : m * ( m - 1 ) / 2 );
+}
+
+int sis_hay_factor_fila( const Sistema *s )
+{
+   int i;
+   for ( i = 0; i < s->n; i++ )
+      if ( s->s[i].factor_fila ) return 1;
+   return 0;
 }
 
 char sis_ruta_letra( int ruta )

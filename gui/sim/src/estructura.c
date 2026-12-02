@@ -30,13 +30,21 @@
 
 /* --- simplificar ---------------------------------------------------------- */
 
-/* Un coeficiente cruzado: «AR1[A<-B]» o «MA2[A<-B]». */
-static gboolean cruzado( const char *nom )
+/* Un coeficiente que Simplificar puede fijar a cero: uno cruzado, «AR1[A<-B]»
+ * o «MA2[A<-B]» (AR0, el contemporaneo de la forma echelon, no: el motor no
+ * lo deja); y en la ruta V y en E tambien lo propio, «phi_A[B^2]» o
+ * «theta_A[B^1]», que alli es del vector y no del univariante (como sima).
+ * Los factores anuales, Phi_A y Theta_A, son del univariante siempre.    */
+static gboolean simplificable( const char *nom, char ruta )
 {
-    char k[3];
+    char k[3], x[64];
     int l;
-    return sscanf( nom, "%2[ARM]%d[", k, &l ) == 2 && strstr( nom, "<-" ) &&
-           ( !strcmp( k, "AR" ) || !strcmp( k, "MA" ) );
+    if (sscanf( nom, "%2[ARM]%d[", k, &l ) == 2 && strstr( nom, "<-" ) && l >= 1 &&
+        ( !strcmp( k, "AR" ) || !strcmp( k, "MA" ) ))
+        return TRUE;
+    if (ruta != 'V' && ruta != 'E') return FALSE;
+    return ( sscanf( nom, "phi_%63[^[][B^%d]", x, &l ) == 2 || sscanf( nom, "theta_%63[^[][B^%d]", x, &l ) == 2 )
+           && l >= 1;
 }
 
 gboolean estructura_simplificar( Sim *m, double t )
@@ -48,6 +56,7 @@ gboolean estructura_simplificar( Sim *m, double t )
     double ll;
     int k;
     char co[PR_ID];
+    gboolean propio;
 
     if (!v || v->fallo || m->pe.corriendo || D->corriendo) return FALSE;
     if (v->optim == OV_OPT_PARED_MA) {
@@ -58,14 +67,15 @@ gboolean estructura_simplificar( Sim *m, double t )
     z = g_string_new( m->mod.zero );
     for (i = 0; i < v->npar; i++) {
         const OvParam *x = &v->par[i];
-        if (!cruzado( x->nombre ) || !x->tiene_se || x->se <= 0) continue;
+        if (!simplificable( x->nombre, v->ruta ) || !x->tiene_se || x->se <= 0) continue;
         if (fabs( x->t ) < t) {
             g_string_append_printf( z, "%s%s", z->len ? "," : "", x->nombre );
             n++;
         }
     }
     if (n == 0) {
-        sim_estado( m, "Ningún coeficiente cruzado tiene |t| < %g: no hay qué simplificar.", t );
+        sim_estado( m, "Ningún coeficiente %stiene |t| < %g: no hay qué simplificar.",
+                    v->ruta == 'V' || v->ruta == 'E' ? "" : "cruzado ", t );
         g_string_free( z, TRUE );
         return FALSE;
     }
@@ -74,6 +84,7 @@ gboolean estructura_simplificar( Sim *m, double t )
         g_string_free( z, TRUE );
         return FALSE;
     }
+    propio = v->ruta == 'V' || v->ruta == 'E';
     ll = v->logl;
     k = v->npar;
     snprintf( co, sizeof co, "%s", m->pe.corrida );
@@ -90,13 +101,13 @@ gboolean estructura_simplificar( Sim *m, double t )
     if (m->proy && m->caso[0] && m->pe.corrida[0]) {
         char razon[PR_RAZON];
         PrError e;
-        snprintf( razon, sizeof razon, "Simplificación (Tiao y Box): %d coeficiente%s cruzado%s con "
-                  "|t| < %g a cero.", n, n == 1 ? "" : "s", n == 1 ? "" : "s", t );
+        snprintf( razon, sizeof razon, "Simplificación (Tiao y Box): %d coeficiente%s%s con "
+                  "|t| < %g a cero.", n, n == 1 ? "" : "s", propio ? "" : n == 1 ? " cruzado" : " cruzados", t );
         pr_corrida_razon( m->proy, m->caso, m->pe.corrida, razon, &e );
         pr_escribir( m->proy, m->proy->path, &e );
     }
-    sim_estado( m, "Simplificar: %d coeficiente%s cruzado%s con |t| < %g a cero; drvarma estima…",
-                n, n == 1 ? "" : "s", n == 1 ? "" : "s", t );
+    sim_estado( m, "Simplificar: %d coeficiente%s%s con |t| < %g a cero; drvarma estima…",
+                n, n == 1 ? "" : "s", propio ? "" : n == 1 ? " cruzado" : " cruzados", t );
     return TRUE;
 }
 
@@ -188,6 +199,11 @@ gboolean estructura_red( Sim *m, double alfa )
 
     (void) alfa;
     if (!v || v->fallo || D->corriendo || m->pe.corriendo) return FALSE;
+    if (m->mod.ruta == SIS_RUTA_E) {
+        sim_estado( m, "En la forma echelon los cruzados los dicen los índices, no los enlaces: "
+                       "«¿Es una red?» se contrasta con la ruta V o la U." );
+        return FALSE;
+    }
     if (m->mod.p + m->mod.q == 0 || sis_enlaces( &m->mod, n ) == 0) {
         sim_estado( m, "El modelo no tiene dinámica cruzada: no hay qué contrastar." );
         return FALSE;
@@ -294,7 +310,13 @@ void estructura_refresca( Sim *m )
 
     if (!D->b_red) return;
     gtk_widget_set_sensitive( D->b_simpl, hay && !D->corriendo );
-    gtk_widget_set_sensitive( D->b_red, hay && !D->corriendo );
+    gtk_widget_set_sensitive( D->b_red, hay && !D->corriendo && v->ruta != 'E' );
+    if (v)
+        gtk_widget_set_tooltip_text( D->b_simpl, v->ruta == 'V' || v->ruta == 'E'
+            ? "Tiao y Box: los coeficientes con |t| < 1 a cero, los cruzados y los propios (en esta "
+              "ruta lo propio es del vector), con drvarma -zero; una estimación nueva, hija de ésta"
+            : "Tiao y Box: los coeficientes cruzados con |t| < 1 a cero (drvarma -zero) y una "
+              "estimación nueva, hija de ésta" );
 
     /* CON UN VEC, Simplificar y «¿es una red?» no son suyos: son preguntas
      * sobre los enlaces del VARMA.                                       */

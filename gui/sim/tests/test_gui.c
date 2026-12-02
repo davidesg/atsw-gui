@@ -162,6 +162,21 @@ static int corre_main( int n, ... )
     return sim_main( n + 1, av );
 }
 
+/* Las paginas de «Ver modelo» de las dos series, en trab/<pref>_<serie>.pdf:
+ * para mirarlas a ojo despues de la prueba.                              */
+static void escribe_paginas( Sim *m, const char *trab, const char *pref )
+{
+    int i;
+    for (i = 0; i < m->sis.n; i++) {
+        gchar *n = g_strdup_printf( "%s_%s.pdf", pref, m->sis.s[i].nombre );
+        gchar *pdf = g_build_filename( trab, n, NULL );
+        char why[256];
+        check( pagina_serie( m, i, pdf, why, sizeof why ) == 0, "la página del modelo se escribe", why );
+        g_free( pdf );
+        g_free( n );
+    }
+}
+
 static Sim *ventana_nueva( GtkApplication *app )
 {
     Sim *m = g_new0( Sim, 1 );
@@ -570,6 +585,63 @@ int main( int argc, char **argv )
     printf( "estructura      : %s\n", etiqueta( m->pd.ver_red ) );
     pulsa( boton( m->ventana, "Quitar los ceros" ) );
     check( !m->mod.zero[0], "«Quitar los ceros» deja libres todos los coeficientes", m->mod.zero );
+
+    /* --- la ruta V y la forma echelon (docs/ESTUDIO-ruta-v.md, fase 2) --- */
+    gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_p), 2 );
+    gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_q), 0 );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.c_diag), FALSE );
+    pulsa( boton( m->ventana, "Todos" ) );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_rv), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_V && contiene( etiqueta( m->pm.orden ), " 2 0 -route v -o " ),
+           "la ruta V, en la orden", etiqueta( m->pm.orden ) );
+    check( contiene( etiqueta( m->pm.ver_ruta ), "Ruta V" ) && !gtk_widget_is_sensitive( m->pm.c_fixarma ) &&
+           !m->mod.factortest, "la página la explica; sin -fixarma; anuales, sin factor de fila",
+           etiqueta( m->pm.ver_ruta ) );
+    check( contiene( etiqueta( m->pm.ver_cuenta ), "coeficientes libres" ),
+           "la cuenta: lo propio también es libre", etiqueta( m->pm.ver_cuenta ) );
+    check( estima_lanzar( m ) && espera( m, 300 ), "estima por la ruta V", NULL );
+    check( m->pe.v && m->pe.v->ruta == 'V' && m->pe.v->npar == 11 && m->pe.v->lr_sin_cruzados,
+           "el .out de la ruta V: 11 parámetros, LR sin cruzados", etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pe.ver_fin ), "sin cruzados" ), "«5» dice contra qué es la LR",
+           etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pd.ver_lr ), "sin términos cruzados" ), "la diagnosis, también",
+           etiqueta( m->pd.ver_lr ) );
+    check( contiene( etiqueta( m->pd.ver_ruta ), "El univariante de MUSKRAT tiene un AR(6) regular" ),
+           "las notas de la ruta V, en castellano", etiqueta( m->pd.ver_ruta ) );
+    printf( "ruta V          : %s\n", etiqueta( m->pd.ver_ruta ) );
+    check( pagina_cruzados( m, 0 ) > 0 && pagina_cruzados( m, 1 ) > 0, "Ver modelo, con sus cruzados", NULL );
+    escribe_paginas( m, trab, "rutav" );
+    check( estructura_simplificar( m, 1.0 ) && espera( m, 300 ), "Simplificar, por la ruta V", NULL );
+    check( contiene( m->mod.zero, "phi_MINK[B^2]" ) && contiene( etiqueta( m->pe.orden ), "-route v" ) &&
+           m->pe.v && m->pe.v->ruta == 'V' && m->pe.v->npar < 11,
+           "simplificar toca lo propio y sigue en la ruta V", m->mod.zero );
+    pulsa( boton( m->ventana, "Quitar los ceros" ) );
+
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_re), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_E && m->mod.indices[0] == 2 && m->mod.indices[1] == 2,
+           "la forma echelon empieza con los índices del VARMA(2, 0)", NULL );
+    m->mod.indices[0] = 1; m->mod.indices[1] = 0;
+    modelo_refresca( m );
+    check( contiene( etiqueta( m->pm.orden ), " 0 0 -echelon 1,0 -o " ) &&
+           !gtk_widget_get_visible( m->pm.caja_enlaces ) && gtk_widget_get_visible( m->pm.indices ),
+           "la forma echelon: 0 0 -echelon, sin enlaces, con los índices", etiqueta( m->pm.orden ) );
+    gtk_combo_box_set_active( GTK_COMBO_BOX(m->pm.cb_arranque), SIS_ARRANQUE_ECHELON );
+    check( contiene( etiqueta( m->pm.orden ), "-start echelon" ), "el arranque de la etapa II", etiqueta( m->pm.orden ) );
+    gtk_combo_box_set_active( GTK_COMBO_BOX(m->pm.cb_arranque), SIS_ARRANQUE_MOTOR );
+    check( estima_lanzar( m ) && espera( m, 300 ), "estima la forma echelon", NULL );
+    check( m->pe.v && m->pe.v->ruta == 'E' && m->pe.v->npar == 7 && ov_param( m->pe.v, "AR0[MINK<-MUSKRAT]" ),
+           "el .out de la forma echelon: 7 parámetros, con AR0", etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pd.ver_ruta ), "índices 1,0" ), "la diagnosis dice los índices",
+           etiqueta( m->pd.ver_ruta ) );
+    check( pagina_cruzados( m, 1 ) > 0, "Ver modelo de MINK: el contemporáneo AR0", NULL );
+    escribe_paginas( m, trab, "echelon" );
+    check( !estructura_red( m, 0.05 ), "«¿Es una red?» no es de la forma echelon", etiqueta( m->estado ) );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_ru), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_U && !contiene( etiqueta( m->pm.orden ), "-route" ) &&
+           !contiene( etiqueta( m->pm.orden ), "-echelon" ), "de vuelta a la ruta U", etiqueta( m->pm.orden ) );
 
     /* --- la pared MA: no se presenta como un óptimo ---------------------- */
     gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_p), 1 );

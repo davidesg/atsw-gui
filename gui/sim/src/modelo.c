@@ -91,6 +91,11 @@ static void lee( Sim *m )
     m->mod.metodo = gtk_toggle_button_get_active( GTK_TOGGLE_BUTTON(M->c_m2) ) ? 2 : 1;
     m->mod.hessian = gtk_combo_box_get_active( GTK_COMBO_BOX(M->cb_hessian) );
     m->mod.lik = gtk_combo_box_get_active( GTK_COMBO_BOX(M->cb_lik) );
+    m->mod.ruta = gtk_toggle_button_get_active( GTK_TOGGLE_BUTTON(M->rb_re) ) ? SIS_RUTA_E
+                : gtk_toggle_button_get_active( GTK_TOGGLE_BUTTON(M->rb_rv) ) ? SIS_RUTA_V : SIS_RUTA_U;
+    m->mod.arranque = gtk_combo_box_get_active( GTK_COMBO_BOX(M->cb_arranque) );
+    if (m->mod.arranque < 0) m->mod.arranque = SIS_ARRANQUE_MOTOR;
+    m->mod.factortest = gtk_toggle_button_get_active( GTK_TOGGLE_BUTTON(M->c_factor) );
     {
         int k = gtk_combo_box_get_active( GTK_COMBO_BOX(M->cb_caso) );
         int r = gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(M->s_r) );
@@ -103,6 +108,8 @@ static void lee( Sim *m )
 }
 
 static void textos( Sim *m );
+static void ruta_textos( Sim *m );
+static void echelon_textos( Sim *m );
 
 /* LOS CONTROLES NO SE REHACEN al tocar uno (se destruiria el que avisa):
  * solo la orden y los veredictos.                                      */
@@ -117,6 +124,34 @@ static void on_cambia_forma( GtkWidget *w, Sim *m )
     if (m->pm.leyendo) return;
     lee( m );
     g_idle_add( rehaz, m );
+}
+
+/* LA RUTA: cambia lo que se ve (los indices, los enlaces). El factor de
+ * fila se pide solo, como en sima, si alguna serie lo lleva; los indices,
+ * la primera vez, los del VARMA(p, q) que habia.                         */
+static void on_ruta( GtkToggleButton *t, Sim *m )
+{
+    int antes = m->mod.ruta, i;
+    if (m->pm.leyendo || !gtk_toggle_button_get_active( t )) return;
+    lee( m );
+    if (m->mod.ruta == antes) return;
+    m->mod.factortest = m->mod.ruta != SIS_RUTA_U && sis_hay_factor_fila( &m->sis );
+    if (m->mod.ruta == SIS_RUTA_E) {
+        int alguno = 0, n0 = m->mod.p > m->mod.q ? m->mod.p : m->mod.q;
+        for (i = 0; i < m->sis.n; i++) alguno |= m->mod.indices[i] != 0;
+        if (!alguno)
+            for (i = 0; i < m->sis.n; i++) m->mod.indices[i] = n0 > 0 ? n0 : 1;
+    } else if (m->mod.arranque == SIS_ARRANQUE_ECHELON)
+        m->mod.arranque = SIS_ARRANQUE_MOTOR;
+    g_idle_add( rehaz, m );
+}
+
+static void on_indice( GtkSpinButton *sb, Sim *m )
+{
+    int i = GPOINTER_TO_INT(g_object_get_data( G_OBJECT(sb), "i" ));
+    if (m->pm.leyendo) return;
+    m->mod.indices[i] = gtk_spin_button_get_value_as_int( sb );
+    textos( m );
 }
 
 static void on_y1( GtkToggleButton *t, Sim *m )
@@ -173,6 +208,40 @@ void modelo_refresca( Sim *m )
     gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(M->c_m2), m->mod.metodo == 2 );
     gtk_combo_box_set_active( GTK_COMBO_BOX(M->cb_hessian), m->mod.hessian );
     gtk_combo_box_set_active( GTK_COMBO_BOX(M->cb_lik), m->mod.lik );
+
+    /* LA RUTA: en E mandan los indices (p y q no cuentan, -links no vale);
+       -fixarma solo en U; el factor de fila, en la V y en E.            */
+    {
+        int e = m->mod.ruta == SIS_RUTA_E, k;
+        if (!e && m->mod.arranque == SIS_ARRANQUE_ECHELON) m->mod.arranque = SIS_ARRANQUE_MOTOR;
+        gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(e ? M->rb_re : m->mod.ruta == SIS_RUTA_V
+                                                         ? M->rb_rv : M->rb_ru), TRUE );
+        gtk_combo_box_set_active( GTK_COMBO_BOX(M->cb_arranque), m->mod.arranque );
+        gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(M->c_factor), m->mod.factortest );
+        gtk_widget_set_sensitive( M->c_factor, m->mod.ruta != SIS_RUTA_U );
+        gtk_widget_set_sensitive( M->c_fixarma, m->mod.ruta == SIS_RUTA_U );
+        gtk_widget_set_sensitive( M->s_p, !e || m->mod.clase == SIS_VEC );
+        gtk_widget_set_sensitive( M->s_q, !e || m->mod.clase == SIS_VEC );
+        gtk_widget_set_visible( M->caja_enlaces, !e );
+        gtk_widget_set_visible( M->indices, e );
+        vacia( M->indices );
+        if (e) {
+            GtkWidget *l = gtk_label_new( NULL );
+            gtk_label_set_markup( GTK_LABEL(l), "<b>Índices de Kronecker</b>" );
+            gtk_box_pack_start( GTK_BOX(M->indices), l, FALSE, FALSE, 0 );
+            for (k = 0; k < n; k++) {
+                GtkWidget *sb = gtk_spin_button_new_with_range( 0, 12, 1 );
+                gtk_box_pack_start( GTK_BOX(M->indices), gtk_label_new( m->sis.s[k].nombre ), FALSE, FALSE, 0 );
+                gtk_spin_button_set_value( GTK_SPIN_BUTTON(sb), m->mod.indices[k] );
+                g_object_set_data( G_OBJECT(sb), "i", GINT_TO_POINTER(k) );
+                g_signal_connect( sb, "value-changed", G_CALLBACK(on_indice), m );
+                gtk_widget_set_tooltip_text( sb, "El índice de la serie: su fila lleva un AR y un MA "
+                                                 "de ese orden, y él dice qué cruzados hay" );
+                gtk_box_pack_start( GTK_BOX(M->indices), sb, FALSE, FALSE, 0 );
+            }
+            gtk_widget_show_all( M->indices );
+        }
+    }
 
     /* LA CLASE: el VEC solo con series I(1) (lo que admite R · Rango). */
     {
@@ -264,6 +333,7 @@ static void textos( Sim *m )
 
     if (m->mod.clase == SIS_VEC) {
         char nb[256];
+        gtk_label_set_text( GTK_LABEL(M->ver_ruta), "" );
         int ny = sis_vec_ny1( &m->mod, n );
         gtk_label_set_text( GTK_LABEL(M->ver_ceros), "" );
         gtk_widget_set_visible( M->b_sin_ceros, FALSE );
@@ -285,6 +355,8 @@ static void textos( Sim *m )
         return;
     }
     gtk_label_set_text( GTK_LABEL(M->ver_vec), "" );
+    ruta_textos( m );
+    if (m->mod.ruta == SIS_RUTA_E) { echelon_textos( m ); return; }
 
     ne = sis_enlaces( &m->mod, n );
     tot = sis_parametros_cruzados( &m->mod, n );
@@ -293,8 +365,9 @@ static void textos( Sim *m )
         nz = sis_ceros_validos( &m->sis, &m->mod, z, sizeof z );
         gtk_widget_set_visible( M->b_sin_ceros, nz > 0 );
         if (nz > 0) {
-            sim_veredicto( M->ver_ceros, SIM_AMBAR, "%d coeficiente%s cruzado%s a cero (-zero, de "
-                           "Simplificar): %s.", nz, nz == 1 ? "" : "s", nz == 1 ? "" : "s", z );
+            sim_veredicto( M->ver_ceros, SIM_AMBAR, "%d coeficiente%s%s a cero (-zero, de "
+                           "Simplificar): %s.", nz, nz == 1 ? "" : "s",
+                           m->mod.ruta != SIS_RUTA_U ? "" : nz == 1 ? " cruzado" : " cruzados", z );
         } else
             gtk_label_set_text( GTK_LABEL(M->ver_ceros), "" );
     }
@@ -303,6 +376,19 @@ static void textos( Sim *m )
                        "Sin dinámica cruzada (%s): es el sistema diagonal, el de la puerta%s.",
                        ne == 0 ? "ningún enlace" : "p = q = 0",
                        m->mod.diagcov ? "" : ", con Σ completa" );
+    else if (m->mod.ruta == SIS_RUTA_V) {
+        int bruto = ( ne + n ) * ( m->mod.p + m->mod.q ), cov = tot - ne * ( m->mod.p + m->mod.q );
+        gchar *mas = m->mod.diagcov ? g_strdup( "" )
+                   : g_strdup_printf( ", más %d covarianza%s", cov, cov == 1 ? "" : "s" );
+        gchar *ceros = nz ? g_strdup_printf( " − %d a cero", nz ) : g_strdup( "" );
+        sim_veredicto( M->ver_cuenta, SIM_VERDE,
+                       "(%d enlace%s + %d serie%s propias) × (p + q = %d)%s = %d coeficientes libres%s: "
+                       "la matriz AR(%d)/MA(%d) entera, lo propio incluido.",
+                       ne, ne == 1 ? "" : "s", n, n == 1 ? "" : "s", m->mod.p + m->mod.q, ceros,
+                       bruto - nz, mas, m->mod.p, m->mod.q );
+        g_free( mas );
+        g_free( ceros );
+    }
     else {
         int bruto = ne * ( m->mod.p + m->mod.q ), cov = tot - bruto, cruz = bruto - nz;
         gchar *mas = m->mod.diagcov ? g_strdup( "" )
@@ -324,6 +410,68 @@ static void textos( Sim *m )
     else
         sim_veredicto( M->ver_forma, SIM_AMBAR, "Todos los enlaces van en un solo sentido: es una red "
                        "de transferencia, que también se puede estimar en MT (drtran)." );
+}
+
+/* LO QUE CAMBIA CON LA RUTA, en una linea: que se estima y contra que es
+ * la LR. La vara (la previsión) es siempre la diagonal de la ruta U.     */
+static void ruta_textos( Sim *m )
+{
+    PagModelo *M = &m->pm;
+    const char *fac = !sis_hay_factor_fila( &m->sis ) ? ""
+                    : m->mod.factortest ? " Alguna serie lleva factor anual: se contrasta el factor "
+                                          "de fila (-factortest)."
+                                        : " Alguna serie lleva factor anual y el factor de fila no "
+                                          "se contrasta: marca «-factortest».";
+    switch (m->mod.ruta) {
+    case SIS_RUTA_V:
+        sim_veredicto( M->ver_ruta, SIM_VERDE, "Ruta V (Tiao y Box, el vector primero): el ARMA regular "
+                       "de cada serie se sustituye por un AR(p)/MA(q) libre, y sus factores anuales "
+                       "multiplican la fila entera. La LR es frente al mismo modelo sin cruzados; la "
+                       "vara de la previsión sigue siendo la diagonal de la ruta U.%s", fac );
+        break;
+    case SIS_RUTA_E:
+        sim_veredicto( M->ver_ruta, SIM_VERDE, "Forma echelon (por la ruta V): la fila de cada serie "
+                       "lleva un AR(n)/MA(n), n su índice, y los índices dicen qué cruzados hay. El "
+                       "orden de las series es parte del modelo. La LR es frente al mismo modelo sin "
+                       "cruzados.%s", fac );
+        break;
+    default:
+        sim_veredicto( M->ver_ruta, SIM_VERDE, "Ruta U (Jenkins y Alavi, los univariantes primero): "
+                       "cada serie conserva su ARMA en la diagonal y se añade la dinámica cruzada. "
+                       "La LR es frente a los univariantes." );
+    }
+}
+
+/* La cuenta de la forma echelon: lo propio (2 n_i por serie) y los
+ * cruzados que dejan los indices, AR0 incluidos.                        */
+static void echelon_textos( Sim *m )
+{
+    PagModelo *M = &m->pm;
+    int n = m->sis.n, i, propio = 0, nz, tot, cov = m->mod.diagcov ? 0 : n * ( n - 1 ) / 2;
+    char z[2048];
+
+    for (i = 0; i < n; i++) propio += 2 * m->mod.indices[i];
+    tot = sis_parametros_cruzados( &m->mod, n );
+    nz = sis_ceros_validos( &m->sis, &m->mod, z, sizeof z );
+    gtk_widget_set_visible( M->b_sin_ceros, nz > 0 );
+    if (nz > 0)
+        sim_veredicto( M->ver_ceros, SIM_AMBAR, "%d coeficiente%s a cero (-zero, de Simplificar): %s.",
+                       nz, nz == 1 ? "" : "s", z );
+    else
+        gtk_label_set_text( GTK_LABEL(M->ver_ceros), "" );
+    gtk_label_set_text( GTK_LABEL(M->ver_forma), "" );
+    if (tot - cov == 0)
+        sim_veredicto( M->ver_cuenta, SIM_AMBAR, "Con estos índices no hay cruzados: cada fila va "
+                       "sola (%d coeficientes propios).", propio );
+    else {
+        gchar *mas = cov ? g_strdup_printf( ", más %d covarianza%s", cov, cov == 1 ? "" : "s" )
+                         : g_strdup( "" );
+        gchar *cz = nz ? g_strdup_printf( " (%d a cero)", nz ) : g_strdup( "" );
+        sim_veredicto( M->ver_cuenta, SIM_VERDE, "%d coeficientes propios y %d cruzados%s%s.",
+                       propio, tot - cov, cz, mas );
+        g_free( cz );
+        g_free( mas );
+    }
 }
 
 /* --- la pagina ----------------------------------------------------------- */
@@ -387,12 +535,41 @@ GtkWidget *modelo_pagina_new( Sim *m )
 
     M->caja_varma = gtk_box_new( GTK_ORIENTATION_VERTICAL, 8 );
     gtk_box_pack_start( GTK_BOX(caja), M->caja_varma, FALSE, FALSE, 0 );
+
+    /* LA RUTA (docs/ESTUDIO-ruta-v.md §4.1) */
+    fila = gtk_box_new( GTK_ORIENTATION_HORIZONTAL, 12 );
+    gtk_box_pack_start( GTK_BOX(fila), etiqueta( "Ruta", "Qué es lo propio de cada serie: su ARMA "
+                        "univariante (U), o el del vector (V, forma echelon)" ), FALSE, FALSE, 0 );
+    M->rb_ru = gtk_radio_button_new_with_label( NULL, "U · los univariantes primero" );
+    M->rb_rv = gtk_radio_button_new_with_label_from_widget( GTK_RADIO_BUTTON(M->rb_ru),
+                                                           "V · el vector primero" );
+    M->rb_re = gtk_radio_button_new_with_label_from_widget( GTK_RADIO_BUTTON(M->rb_ru), "forma echelon" );
+    gtk_widget_set_tooltip_text( M->rb_ru, "Jenkins y Alavi: cada serie con su ARMA univariante en la "
+                                 "diagonal; se añade la dinámica cruzada" );
+    gtk_widget_set_tooltip_text( M->rb_rv, "Tiao y Box (-route v): el ARMA regular de cada serie se "
+                                 "sustituye por el AR(p)/MA(q) libre del vector" );
+    gtk_widget_set_tooltip_text( M->rb_re, "Por la ruta V, con índices de Kronecker (-echelon): cada "
+                                 "fila con su orden" );
+    g_signal_connect( M->rb_ru, "toggled", G_CALLBACK(on_ruta), m );
+    g_signal_connect( M->rb_rv, "toggled", G_CALLBACK(on_ruta), m );
+    g_signal_connect( M->rb_re, "toggled", G_CALLBACK(on_ruta), m );
+    gtk_box_pack_start( GTK_BOX(fila), M->rb_ru, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(fila), M->rb_rv, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(fila), M->rb_re, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(M->caja_varma), fila, FALSE, FALSE, 0 );
+    M->ver_ruta = veredicto_new();
+    gtk_box_pack_start( GTK_BOX(M->caja_varma), M->ver_ruta, FALSE, FALSE, 0 );
+    M->indices = gtk_box_new( GTK_ORIENTATION_HORIZONTAL, 8 );
+    gtk_box_pack_start( GTK_BOX(M->caja_varma), M->indices, FALSE, FALSE, 0 );
+
+    M->caja_enlaces = gtk_box_new( GTK_ORIENTATION_VERTICAL, 8 );
+    gtk_box_pack_start( GTK_BOX(M->caja_varma), M->caja_enlaces, FALSE, FALSE, 0 );
     t = gtk_label_new( NULL );
     gtk_label_set_markup( GTK_LABEL(t), "<b>Enlaces</b>   (A ← B: B entra en la ecuación de A)" );
     gtk_widget_set_halign( t, GTK_ALIGN_START );
-    gtk_box_pack_start( GTK_BOX(M->caja_varma), t, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(M->caja_enlaces), t, FALSE, FALSE, 0 );
     M->enlaces = gtk_box_new( GTK_ORIENTATION_VERTICAL, 2 );
-    gtk_box_pack_start( GTK_BOX(M->caja_varma), M->enlaces, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(M->caja_enlaces), M->enlaces, FALSE, FALSE, 0 );
     fila = gtk_box_new( GTK_ORIENTATION_HORIZONTAL, 6 );
     b = gtk_button_new_with_label( "Todos" );
     gtk_widget_set_tooltip_text( b, "Todos los pares: la orden no lleva -links" );
@@ -401,7 +578,7 @@ GtkWidget *modelo_pagina_new( Sim *m )
     b = gtk_button_new_with_label( "Ninguno" );
     g_signal_connect( b, "clicked", G_CALLBACK(on_ninguno), m );
     gtk_box_pack_start( GTK_BOX(fila), b, FALSE, FALSE, 0 );
-    gtk_box_pack_start( GTK_BOX(M->caja_varma), fila, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(M->caja_enlaces), fila, FALSE, FALSE, 0 );
 
     exp = gtk_expander_new( "Opciones avanzadas" );
     av = gtk_grid_new();
@@ -427,6 +604,23 @@ GtkWidget *modelo_pagina_new( Sim *m )
     gtk_grid_attach( GTK_GRID(av), M->cb_hessian, 1, 3, 1, 1 );
     gtk_grid_attach( GTK_GRID(av), etiqueta( "Verosimilitud", "-lik" ), 0, 4, 1, 1 );
     gtk_grid_attach( GTK_GRID(av), M->cb_lik, 1, 4, 1, 1 );
+    M->cb_arranque = gtk_combo_box_text_new();      /* en el orden de SIS_ARRANQUE_* */
+    gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_arranque), "el del motor" );
+    gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_arranque), "cero" );
+    gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_arranque), "mínimos cuadrados (ols)" );
+    gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_arranque), "la etapa II de la forma echelon" );
+    gtk_widget_set_tooltip_text( M->cb_arranque, "-start: de dónde parten los cruzados. El del motor: "
+                                 "mínimos cuadrados con q = 0, cero con q > 0. La etapa II, solo con la "
+                                 "forma echelon" );
+    M->c_factor = gtk_check_button_new_with_label( "Contrastar el factor de fila (-factortest)" );
+    gtk_widget_set_tooltip_text( M->c_factor, "En la ruta V y en la forma echelon, el factor anual "
+                                 "de cada serie multiplica su fila entera: es una restricción, y esto la "
+                                 "contrasta por LR" );
+    gtk_grid_attach( GTK_GRID(av), etiqueta( "Arranque", "-start" ), 0, 5, 1, 1 );
+    gtk_grid_attach( GTK_GRID(av), M->cb_arranque, 1, 5, 1, 1 );
+    gtk_grid_attach( GTK_GRID(av), M->c_factor, 0, 6, 2, 1 );
+    g_signal_connect( M->cb_arranque, "changed", G_CALLBACK(on_cambia), m );
+    g_signal_connect( M->c_factor, "toggled", G_CALLBACK(on_cambia), m );
     g_signal_connect( M->c_redet, "toggled", G_CALLBACK(on_cambia), m );
     g_signal_connect( M->c_fixarma, "toggled", G_CALLBACK(on_cambia), m );
     g_signal_connect( M->c_m2, "toggled", G_CALLBACK(on_cambia), m );

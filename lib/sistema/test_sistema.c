@@ -157,6 +157,18 @@ int main( int argc, char **argv )
       ORDEN( &va, "u" );
       ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -diagcov -o u" ),
           "la vara: los univariantes en diagonal, por la U, sin enlaces ni ceros" );
+      sis_modelo_orden_v( &va, 2, 3 );
+      ORDEN( &va, "o3" );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 3 0 -route v -o o3" ),
+          "una fila de la tabla de ordenes: el VAR(3) por la V, Sigma completa" );
+      k = sis_orden_busqueda( &s, 2, "HQ", "b", buf, sizeof buf, av, 32 ); o[0] = 0;
+      for ( j = 0; j < k; j++ ) { strcat( o, j ? " " : "" );
+         strcat( o, strrchr( av[j], '/' ) ? strrchr( av[j], '/' ) + 1 : av[j] ); }
+      printf( "    %s\n", o );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -echelon search -nmax 2 -criterion HQ -o b" ),
+          "la busqueda de indices" );
+      ok( sis_orden_busqueda( &s, 3, "AIC", "b", buf, sizeof buf, av, 32 ) == -1,
+          "la busqueda: solo SC o HQ" );
       mo.ruta = SIS_RUTA_U; mo.arranque = SIS_ARRANQUE_ECHELON;
       ORDEN( &mo, "x" );
       ok( !strstr( o, "-start" ), "-start echelon solo con la forma echelon" );

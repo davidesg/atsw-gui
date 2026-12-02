@@ -187,6 +187,20 @@ int  sis_ruta_de_letra( char c );
 /* Los indices como los lee drvarma, «1,0,2». Devuelve la longitud.       */
 int  sis_indices_texto( const SisModelo *mo, int m, char *out, size_t n );
 
+/* LA IDENTIFICACION POR LA RUTA V (docs/ESTUDIO-ruta-v.md §4.4, fase 3).
+ *
+ * El modelo de una fila de la tabla de ordenes: el VAR(p) por la V, con
+ * todos los pares y Sigma completa, y el arranque del motor.            */
+void sis_modelo_orden_v( SisModelo *mo, int m, int p );
+
+/* La orden de la busqueda de indices de la forma echelon:
+ * «A.pre B.pre ... 0 0 -echelon search -nmax N -criterion SC -o SALIDA».
+ * criterio, «SC» o «HQ» (NULL o "" es el del motor, SC). Como
+ * sis_orden_modelo: argv apunta a s, buf y salida; devuelve cuantos o -1. */
+int  sis_orden_busqueda( const Sistema *s, int nmax, const char *criterio,
+                         const char *salida, char *buf, size_t nbuf,
+                         const char **argv, int max );
+
 /* EL MODELO DE UNA CORRIDA, leido de su .out (lib/outvarma): p, q, la
  * ruta y los indices, Sigma, los enlaces, los deterministas, el ARMA fijo y
  * los ceros. Lo que el .out no dice (-m, -hessian, -lik, el arranque) se

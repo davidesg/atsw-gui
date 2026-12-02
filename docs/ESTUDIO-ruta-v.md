@@ -194,6 +194,11 @@ La página «3 · Identificación» con la ruta V elegida enseña, como sima:
    - No es un motor: no cae bajo la regla de los motores, pero sí lleva
      batería contra el oráculo.
    - Puede ir después de 1 si el vídeo no lo necesita.
+   - **Hecho así (fase 3a):** las corridas van una tras otra, como las de
+     «¿Es una red?», y no como trabajos de `lib/trabajo`: cada VAR(p) con
+     q = 0 tarda de milisegundos a pocos segundos, y la madre no tiene nada
+     que enseñar. Son artefactos del sistema (`<caso>_ordenv<p>`) y se
+     releen al abrirlo.
 3. **Si hay MA, la búsqueda de índices:** el botón «Buscar índices» ejecuta
    `-echelon search`. La tabla y la elección por SC/HQ salen de `lib/outvarma`
    (4.2), y «Usar estos índices» los lleva a «4 · Modelo».

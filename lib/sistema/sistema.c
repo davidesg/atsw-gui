@@ -571,6 +571,29 @@ int sis_orden_busqueda( const Sistema *s, int nmax, const char *criterio,
 #undef PON
 }
 
+int sis_orden_matrices( const Sistema *s, int K, const char *salida,
+                        char *buf, size_t nbuf, const char **argv, int max )
+{
+   int i, k = 0;
+   size_t usado = 0;
+   char tmp[32];
+   const char *x;
+
+#define PON( a ) do { if ( k >= max ) return -1; argv[k++] = ( a ); } while ( 0 )
+   for ( i = 0; i < s->n; i++ ) PON( s->s[i].ruta );
+   PON( "0" ); PON( "0" );
+   PON( "-matrices" );
+   if ( K > 0 ) {
+      snprintf( tmp, sizeof tmp, "%d", K );
+      if ( !( x = guarda( buf, nbuf, &usado, tmp ) ) ) return -1;
+      PON( x );
+   }
+   PON( "-o" );
+   PON( salida );
+   return k;
+#undef PON
+}
+
 int sis_enlaces_de_texto( const Sistema *s, SisModelo *mo, const char *txt )
 {
    unsigned char e[SIS_MAX_SER][SIS_MAX_SER];

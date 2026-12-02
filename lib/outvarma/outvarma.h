@@ -159,6 +159,24 @@ typedef struct {
    double logdet, hq, sc;
 } OvCand;
 
+/* LA IDENTIFICACION POR MATRICES (-matrices; Jenkins y Alavi, Tiao y Box):
+ * los simbolos de cada matriz, + - ., por filas («+-.+» con m = 2 es la
+ * fila 1, «+ -», y la 2, «. +»), y la autorregresion por pasos.        */
+#define OV_MAX_MLAG 24
+#define OV_MAX_MQ    3
+typedef struct {
+   int    hay, K, n, T, qmax, df;
+   int    p_ml;                  /* «the last significant l», por M(l)    */
+   char   noms[OV_MAX_SER][OV_NOMBRE];
+   int    m;
+   char   r[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];       /* R_k          */
+   char   s[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];       /* S_k          */
+   char   sq[OV_MAX_MQ][OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];   /* S_k(q) */
+   char   ph[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];      /* Phi_l, por t */
+   double M[OV_MAX_MLAG], pM[OV_MAX_MLAG], aic[OV_MAX_MLAG];
+   int    nM;
+} OvMatrices;
+
 typedef struct {
    /* la cabecera */
    int      p, q;
@@ -204,6 +222,8 @@ typedef struct {
    int      ncand;
    char     criterio_busqueda[4], otro_criterio[4];
    char     elegido[48], otro[48];
+   /* LA IDENTIFICACION POR MATRICES (-matrices): el .out no trae modelo */
+   OvMatrices mat;
    char     desde[16], hasta[16];
    int      nobs;                /* observaciones estacionarias comunes     */
    int      horizonte;           /* 0 si no se pidio prevision              */

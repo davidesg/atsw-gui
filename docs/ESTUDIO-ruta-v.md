@@ -194,6 +194,11 @@ La página «3 · Identificación» con la ruta V elegida enseña, como sima:
    - No es un motor: no cae bajo la regla de los motores, pero sí lleva
      batería contra el oráculo.
    - Puede ir después de 1 si el vídeo no lo necesita.
+   - **Hecho así (fase 3b, 2-dic-2026, decisión del analista):** no en
+     `lib/idvector`, sino en el MOTOR: `drvarma -matrices` escribe las
+     tablas en su `.out` (el porte ya tenía el cálculo, `identification_mv`,
+     y así el C y el porte siguen iguales), `lib/outvarma` las lee y sim_gui
+     las enseña. La GUI no calcula nada.
    - **Hecho así (fase 3a):** las corridas van una tras otra, como las de
      «¿Es una red?», y no como trabajos de `lib/trabajo`: cada VAR(p) con
      q = 0 tarda de milisegundos a pocos segundos, y la madre no tiene nada

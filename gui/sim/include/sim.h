@@ -128,6 +128,7 @@ typedef struct {
     GtkWidget *s_pmax, *b_ordenes, *tabla, *ver_ordenes, *s_usar_p, *b_usar_var;
     GtkWidget *s_nmax, *cb_crit, *b_buscar, *tabla_ind, *ver_indices;
     GtkWidget *b_usar_ind, *b_usar_otro;
+    GtkWidget *b_matrices, *tabla_mat, *ver_mat;   /* -matrices: M(l), R_k, S_k */
     GtkWidget *b_parar;
     VvFila     fila[VV_PMAX + 1];   /* fila[p], p = 1..pmax                */
     int        pmax;          /* las filas que hay (0: ninguna)            */
@@ -135,7 +136,8 @@ typedef struct {
     double     logl_diag, aic_diag, bic_diag;   /* la puerta, aparte        */
     int        npar_diag;
     VarmaOut  *bus;           /* la busqueda de indices (en el monton)     */
-    /* lo que corre: 1 la tabla, 2 la busqueda                            */
+    VarmaOut  *mat;           /* la identificacion por matrices            */
+    /* lo que corre: 1 la tabla, 2 la busqueda, 3 las matrices             */
     int        que, cur, pmax_pedido;
     gboolean   reintento;
     gboolean   corriendo;
@@ -394,6 +396,9 @@ void       vector_refresca( Sim *m );
 gboolean   vector_ordenes( Sim *m, int pmax );
 /* La busqueda de indices (-echelon search), criterio «SC» o «HQ».      */
 gboolean   vector_buscar( Sim *m, int nmax, const char *criterio );
+/* La identificacion por matrices (drvarma -matrices): M(l) de Tiao y Box
+ * y los simbolos de R_k, S_k y Phi_l. K <= 0, el del motor.            */
+gboolean   vector_matrices( Sim *m, int K );
 /* Al modelo: el VAR(p) por la V, o los indices elegidos (otro: los del
  * otro criterio) por la forma echelon. TRUE si habia que llevar.       */
 gboolean   vector_usar_var( Sim *m, int p );

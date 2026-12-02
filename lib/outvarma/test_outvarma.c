@@ -361,6 +361,26 @@ static void busca( const char *dir )
    ok( !strcmp( v.cand[0].indices, "0,0" ) && v.cand[0].dim == 0, "el primero, 0,0 sin parametros" );
 }
 
+/* -matrices: Jenkins y Alavi, Tiao y Box; los numeros, los de la bateria
+   de drvarma (10i'), que son los del porte. */
+static void matrices( const char *dir )
+{
+   const OvMatrices *x = &v.mat;
+   printf( "matrices.out\n" );
+   ok( ov_parse_file( en( dir, "matrices.out" ), &v ) == 0, "es un .out de la escalera" );
+   ok( x->hay && !v.tiene_logl && !v.busqueda, "es la identificacion por matrices, sin modelo" );
+   ok( x->m == 2 && !strcmp( x->noms[1], "MINK" ) && x->K == 6 && x->n == 61 && x->T == 55,
+       "dos series, 6 retardos, 61 observaciones; la autorregresion sobre 55" );
+   ok( !strcmp( x->r[0], ".-.+" ) && !strcmp( x->s[0], ".-++" ), "los simbolos de R_1 y S_1" );
+   ok( x->qmax == 2 && !strcmp( x->sq[0][0], "--++" ), "S_k(1) y S_k(2); los simbolos de S_1(1)" );
+   ok( !strcmp( x->ph[0], ".-++" ), "los simbolos de Phi_1, por sus t" );
+   ok( x->nM == 6 && x->df == 4, "M(1..6), con 4 g.l." );
+   okf( x->M[0], 66.5861, 1e-4, "M(1)" );
+   okf( x->pM[1], 0.0701, 1e-4, "el p de M(2)" );
+   okf( x->aic[0], 716.6634, 1e-4, "el AIC del AR(1)" );
+   ok( x->p_ml == 1, "por M(l), l = 1" );
+}
+
 /* -factortest con IPI (AR estacional) e IPC por la ruta V; y sin factor. */
 static void factor( const char *dir )
 {
@@ -402,6 +422,7 @@ int main( int argc, char **argv )
    rutav( argv[1] );
    ech( argv[1] );
    busca( argv[1] );
+   matrices( argv[1] );
    factor( argv[1] );
    det( argv[1] );
    printf( "outvarma: %d fallos\n", fallos );

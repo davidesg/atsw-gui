@@ -201,6 +201,12 @@ int  sis_orden_busqueda( const Sistema *s, int nmax, const char *criterio,
                          const char *salida, char *buf, size_t nbuf,
                          const char **argv, int max );
 
+/* La identificacion por matrices (Jenkins y Alavi; Tiao y Box):
+ * «A.pre B.pre ... 0 0 -matrices [K] -o SALIDA». K <= 0, el del motor
+ * (max(6, la frecuencia)). Como sis_orden_busqueda.                     */
+int  sis_orden_matrices( const Sistema *s, int K, const char *salida,
+                         char *buf, size_t nbuf, const char **argv, int max );
+
 /* EL MODELO DE UNA CORRIDA, leido de su .out (lib/outvarma): p, q, la
  * ruta y los indices, Sigma, los enlaces, los deterministas, el ARMA fijo y
  * los ceros. Lo que el .out no dice (-m, -hessian, -lik, el arranque) se

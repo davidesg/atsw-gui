@@ -29,8 +29,12 @@
  * a la pagina 4. Las corridas son artefactos del sistema, como la puerta:
  * <caso>_ordenv<p> y <caso>_indices; al abrir el sistema se releen.
  *
- * M(l), R_k(w) y S_k de Tiao y Box (minimos cuadrados) van despues, en
- * lib/idvector (fase 3b).
+ * 3. LA IDENTIFICACION POR MATRICES (sima identify_matrices; fase 3b):
+ *    drvarma -matrices escribe, sobre las estacionarias de la puerta, R_k,
+ *    S_k, S_k(q) y la autorregresion por pasos de Tiao y Box con M(l); aqui
+ *    se leen (lib/outvarma) y se enseñan como Tiao y Box: por cada k, los
+ *    simbolos + - . de R_k, S_k y Phi_k, y M(k) con su p. El calculo es del
+ *    motor (y de su porte, identification_mv), no de la GUI.
  */
 
 #include <math.h>
@@ -146,6 +150,11 @@ void vector_desde( Sim *m )
     if (!V->bus) V->bus = g_new0( VarmaOut, 1 );
     if (ov_parse_file( o, V->bus ) != 0 || !V->bus->busqueda) { g_free( V->bus ); V->bus = NULL; }
     g_free( o ); g_free( s );
+    s = sim_artefacto( m, "matrices" );
+    o = g_strdup_printf( "%s.out", s );
+    if (!V->mat) V->mat = g_new0( VarmaOut, 1 );
+    if (ov_parse_file( o, V->mat ) != 0 || !V->mat->mat.hay) { g_free( V->mat ); V->mat = NULL; }
+    g_free( o ); g_free( s );
     g_free( V->firma );
     V->firma = firma( m );
     propone( m );
@@ -158,11 +167,13 @@ void vector_olvida( Sim *m )
     V->pila = V->ver_pide = V->s_pmax = V->b_ordenes = V->tabla = V->ver_ordenes = NULL;
     V->s_usar_p = V->b_usar_var = V->s_nmax = V->cb_crit = V->b_buscar = V->tabla_ind = NULL;
     V->ver_indices = V->b_usar_ind = V->b_usar_otro = V->b_parar = NULL;
+    V->b_matrices = V->tabla_mat = V->ver_mat = NULL;
 }
 
 void vector_libera( Sim *m )
 {
     g_free( m->vv.bus );   m->vv.bus = NULL;
+    g_free( m->vv.mat );   m->vv.mat = NULL;
     g_free( m->vv.firma ); m->vv.firma = NULL;
 }
 
@@ -214,6 +225,18 @@ static void on_done( const EngineResult *r, gpointer d )
     (void) r;
     V->trabajo = NULL;
     if (!m->ventana) { V->corriendo = FALSE; return; }
+    if (V->que == 3) {
+        gchar *s = sim_artefacto( m, "matrices" ), *o = g_strdup_printf( "%s.out", s );
+        if (!V->mat) V->mat = g_new0( VarmaOut, 1 );
+        if (ov_parse_file( o, V->mat ) != 0 || !V->mat->mat.hay || !V->mat->mat.nM) {
+            g_free( V->mat ); V->mat = NULL;
+            acaba( m, "La identificación por matrices no dejó sus tablas (mira %s).", o );
+        } else
+            acaba( m, "Las matrices de Tiao y Box: %d retardos; por M(l), l = %d.", V->mat->mat.K,
+                   V->mat->mat.p_ml );
+        g_free( o ); g_free( s );
+        return;
+    }
     if (V->que == 2) {
         gchar *s = sim_artefacto( m, "indices" ), *o = g_strdup_printf( "%s.out", s );
         if (!V->bus) V->bus = g_new0( VarmaOut, 1 );
@@ -264,7 +287,10 @@ static gboolean lanza( Sim *m )
     gchar *base, *dir;
     int k;
 
-    if (V->que == 2) {
+    if (V->que == 3) {
+        base = sim_artefacto( m, "matrices" );
+        k = sis_orden_matrices( &m->sis, V->cur, base, buf, sizeof buf, av, G_N_ELEMENTS(av) - 1 );
+    } else if (V->que == 2) {
         int nmax = gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(V->s_nmax) );
         const char *c = gtk_combo_box_get_active( GTK_COMBO_BOX(V->cb_crit) ) == 1 ? "HQ" : "SC";
         base = sim_artefacto( m, "indices" );
@@ -288,7 +314,8 @@ static gboolean lanza( Sim *m )
     g_free( dir );
     g_free( base );
     if (V->trabajo && m->ventana)
-        sim_estado( m, V->que == 2 ? "drvarma busca los índices de la forma echelon…"
+        sim_estado( m, V->que == 3 ? "drvarma calcula las matrices de Tiao y Box…"
+                       : V->que == 2 ? "drvarma busca los índices de la forma echelon…"
                                    : V->reintento ? "drvarma: el VAR(%d) otra vez, desde cero…"
                                                   : "drvarma estima el VAR(%d) por la ruta V…", V->cur );
     return V->trabajo != NULL;
@@ -350,6 +377,18 @@ gboolean vector_buscar( Sim *m, int nmax, const char *criterio )
     if (nmax >= 1) gtk_spin_button_set_value( GTK_SPIN_BUTTON(V->s_nmax), nmax );
     if (criterio) gtk_combo_box_set_active( GTK_COMBO_BOX(V->cb_crit), !strcmp( criterio, "HQ" ) );
     V->que = 2;
+    if (!lanza( m )) { V->que = 0; sim_estado( m, "No pude lanzar drvarma." ); return FALSE; }
+    empieza( m );
+    return TRUE;
+}
+
+gboolean vector_matrices( Sim *m, int K )
+{
+    PagVector *V = &m->vv;
+
+    if (!puede( m )) return FALSE;
+    V->que = 3;
+    V->cur = K;
     if (!lanza( m )) { V->que = 0; sim_estado( m, "No pude lanzar drvarma." ); return FALSE; }
     empieza( m );
     return TRUE;
@@ -502,6 +541,52 @@ static gchar *tabla_indices( Sim *m )
     return g_string_free( g, FALSE );
 }
 
+/* Una fila de simbolos de una matriz m x m: «. -». */
+static void fila_simbolos( GString *g, const char *sim, int m, int i )
+{
+    int j;
+    for (j = 0; j < m; j++) g_string_append_printf( g, "%s%c", j ? " " : "", sim[0] ? sim[i * m + j] : ' ' );
+}
+
+/* Como Tiao y Box: por cada k, los simbolos de R_k, S_k y Phi_k, y M(k). */
+static gchar *tabla_matrices( Sim *m )
+{
+    const OvMatrices *x = &m->vv.mat->mat;
+    GString *g = g_string_new( NULL );
+    int k, i, n = x->m, w = 2 * n - 1, K = x->K < OV_MAX_MLAG ? x->K : OV_MAX_MLAG;
+
+    g_string_append_printf( g, "   k   %-*s   %-*s   %-*s        M(k)   p-valor\n", w < 3 ? 3 : w, "R_k",
+                            w < 3 ? 3 : w, "S_k", w < 5 ? 5 : w, "Phi_k" );
+    for (k = 0; k < K; k++)
+        for (i = 0; i < n; i++) {
+            if (i == 0) g_string_append_printf( g, "  %2d   ", k + 1 ); else g_string_append( g, "       " );
+            fila_simbolos( g, x->r[k], n, i );   g_string_append_printf( g, "%*s   ", ( w < 3 ? 3 : w ) - w, "" );
+            fila_simbolos( g, x->s[k], n, i );   g_string_append_printf( g, "%*s   ", ( w < 3 ? 3 : w ) - w, "" );
+            fila_simbolos( g, x->ph[k], n, i );  g_string_append_printf( g, "%*s", ( w < 5 ? 5 : w ) - w, "" );
+            if (i == 0 && k < x->nM) g_string_append_printf( g, "  %10.2f  %8.4f", x->M[k], x->pM[k] );
+            g_string_append_c( g, '\n' );
+        }
+    return g_string_free( g, FALSE );
+}
+
+static gchar *lectura_matrices( Sim *m )
+{
+    const OvMatrices *x = &m->vv.mat->mat;
+    GString *g = g_string_new( NULL ), *h = g_string_new( NULL );
+    int l;
+
+    for (l = 1; l < x->p_ml; l++)
+        if (x->pM[l - 1] >= 0.05) g_string_append_printf( h, "%s%d", h->len ? ", " : "", l );
+    g_string_append_printf( g, "Por M(l) al 5 %%, el último l significativo es %d", x->p_ml );
+    if (h->len) g_string_append_printf( g, " (no significativos por el camino: %s)", h->str );
+    g_string_append_printf( g, ". M(l) contrasta Φ_l = 0 con %d g.l., por mínimos cuadrados sobre las "
+                            "estacionarias de la puerta (%d observaciones comunes). Un corte de S_k tras p "
+                            "sugiere un AR(p); uno de R_k tras q, un MA(q). Es una guía: el orden se "
+                            "contrasta luego por MV exacta, en la tabla de arriba.", x->df, x->T );
+    g_string_free( h, TRUE );
+    return g_string_free( g, FALSE );
+}
+
 void vector_refresca( Sim *m )
 {
     PagVector *V = &m->vv;
@@ -520,11 +605,24 @@ void vector_refresca( Sim *m )
     if (!V->corriendo && V->firma && strcmp( f, V->firma )) {
         V->pmax = 0;
         g_free( V->bus ); V->bus = NULL;
+        g_free( V->mat ); V->mat = NULL;
         g_free( V->firma ); V->firma = NULL;
     }
     g_free( f );
     libre = !V->corriendo && !m->pe.corriendo && !m->pp.corriendo && !m->pd.corriendo;
     gtk_widget_set_sensitive( V->b_ordenes, libre && puerta );
+    gtk_widget_set_sensitive( V->b_matrices, libre && puerta );
+    if (V->mat) {
+        t = tabla_matrices( m );
+        gtk_label_set_text( GTK_LABEL(V->tabla_mat), t );
+        g_free( t );
+        t = lectura_matrices( m );
+        sim_veredicto( V->ver_mat, SIM_VERDE, "%s", t );
+        g_free( t );
+    } else {
+        gtk_label_set_text( GTK_LABEL(V->tabla_mat), "" );
+        gtk_label_set_text( GTK_LABEL(V->ver_mat), "" );
+    }
     gtk_widget_set_sensitive( V->b_buscar, libre && puerta );
     gtk_widget_set_sensitive( V->b_parar, V->corriendo );
 
@@ -588,6 +686,7 @@ static void on_ordenes( GtkButton *b, Sim *m )
 }
 
 static void on_buscar( GtkButton *b, Sim *m ) { (void) b; vector_buscar( m, -1, NULL ); }
+static void on_matrices( GtkButton *b, Sim *m ) { (void) b; vector_matrices( m, 0 ); }
 
 static void on_usar_var( GtkButton *b, Sim *m )
 {
@@ -631,6 +730,21 @@ GtkWidget *vector_caja_new( Sim *m )
     gtk_container_set_border_width( GTK_CONTAINER(caja), 12 );
     V->ver_pide = veredicto();
     gtk_box_pack_start( GTK_BOX(caja), V->ver_pide, FALSE, FALSE, 0 );
+
+    /* 0. la identificacion por matrices (Tiao y Box) */
+    gtk_box_pack_start( GTK_BOX(caja), titulo( "<b>Las matrices de Tiao y Box, por mínimos cuadrados</b>" ),
+                        FALSE, FALSE, 4 );
+    V->b_matrices = gtk_button_new_with_label( "Calcular las matrices" );
+    gtk_widget_set_tooltip_text( V->b_matrices, "R_k, S_k y la autorregresión por pasos con M(l), sobre "
+                                 "las estacionarias de la puerta (drvarma -matrices)" );
+    gtk_widget_set_halign( V->b_matrices, GTK_ALIGN_START );
+    g_signal_connect( V->b_matrices, "clicked", G_CALLBACK(on_matrices), m );
+    gtk_box_pack_start( GTK_BOX(caja), V->b_matrices, FALSE, FALSE, 0 );
+    V->tabla_mat = sim_mono( "" );
+    gtk_box_pack_start( GTK_BOX(caja), V->tabla_mat, FALSE, FALSE, 0 );
+    V->ver_mat = veredicto();
+    gtk_box_pack_start( GTK_BOX(caja), V->ver_mat, FALSE, FALSE, 0 );
+    gtk_box_pack_start( GTK_BOX(caja), gtk_separator_new( GTK_ORIENTATION_HORIZONTAL ), FALSE, FALSE, 6 );
 
     /* 1. la tabla de ordenes */
     gtk_box_pack_start( GTK_BOX(caja), titulo( "<b>El orden del VAR, por máxima verosimilitud exacta</b>" ),

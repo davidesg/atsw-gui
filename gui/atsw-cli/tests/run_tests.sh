@@ -548,6 +548,43 @@ if [ -x "$DRV" ]; then
     mira "caso-estructura de un modelo triangular: es una red, y --pasar-mt da de alta el caso de MT" \
          '[ "$(printf "%s\n" "$J" | campo "d[\"red\"] and \"Pasado a MT: el caso C2, con MINK como salida\" in d[\"veredicto\"]")" = True ] &&
           grep -q "padre: C1" "$YS"'
+    # LA RUTA V Y LA FORMA ECHELON (docs/ESTUDIO-ruta-v.md, fase 4): los
+    # numeros de la bateria de sim_gui (fases 2 y 3)
+    J=$("$CLI" --json caso-ordenes "$YS" C1 --pmax 3 --por asistente)
+    mira "caso-ordenes: VAR(1..3) por la V, k = 7, 11, 15 y logL(2) = -568.86; la LR lleva a VAR(3), el BIC a VAR(1)" \
+         '[ "$(printf "%s\n" "$J" | campo "([f[\"k\"] for f in d[\"filas\"]], abs(d[\"filas\"][1][\"logl\"] + 568.855547) < 0.01, d[\"p_lr\"], d[\"p_bic\"], d[\"diagonal\"][\"k\"])")" = "([7, 11, 15], True, 3, 1, 13)" ]'
+    mira "caso-ordenes: artefactos del caso, los mismos que lee sim_gui" \
+         '[ -f "$PS/_casos/C1/work/C1_ordenv3.out" ]'
+    mira "caso-ordenes en texto: la diagonal aparte, y puede hacer falta VAR(4)" \
+         '"$CLI" caso-ordenes "$YS" C1 --pmax 3 | grep -q "puede hacer falta VAR(4)"'
+    J=$("$CLI" --json caso-indices "$YS" C1)
+    mira "caso-indices: 16 candidatos, y SC elige 3,1" \
+         '[ "$(printf "%s\n" "$J" | campo "(len(d[\"candidatos\"]), d[\"elegido\"], d[\"criterio\"])")" = "(16, '"'"'3,1'"'"', '"'"'SC'"'"')" ]'
+    mira "caso-indices --criterio AIC: estado 1" \
+         '"$CLI" caso-indices "$YS" C1 --criterio AIC 2>&1 | grep -q "SC (Schwarz"'
+    J=$("$CLI" --json caso-estima "$YS" C1 --ruta V --p 2 --q 0 --razon "el VAR(2) por la V")
+    mira "caso-estima --ruta V: c05, logL -568.855547 y la LR contra el mismo sin cruzados" \
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"ruta\"], abs(d[\"logl\"] + 568.855547) < 1e-4, d[\"lr_frente\"])")" = "('"'"'c05'"'"', '"'"'V'"'"', True, '"'"'sin_cruzados'"'"')" ]'
+    mira "caso-estima --ruta V: la nota del motor (el AR(6) de MUSKRAT)" \
+         '[ "$(printf "%s\n" "$J" | campo "any(\"AR(6)\" in x for x in d[\"notas\"])")" = True ]'
+    J=$("$CLI" --json caso-simplifica "$YS" C1 c05 --por asistente)
+    mira "caso-simplifica por la V: c06, hija de c05, y sigue por la V" \
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"padre\"], d[\"ruta\"])")" = "('"'"'c06'"'"', '"'"'c05'"'"', '"'"'V'"'"')" ]'
+    mira "caso-simplifica por la V: también lo propio (phi_MINK[B^2]) a cero" \
+         'grep "^Zero coefficients:" "$PS/_casos/C1/work/C1_c06.out" | grep -q "phi_MINK\[B^2\]"'
+    J=$("$CLI" --json caso-estima "$YS" C1 --echelon 1,0 --razon "la forma echelon 1,0")
+    mira "caso-estima --echelon 1,0: c07, la forma echelon, con el AR0 contemporáneo" \
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"ruta\"], d[\"indices\"], \"AR0[MINK<-MUSKRAT]\" in d[\"tabla\"])")" = "('"'"'c07'"'"', '"'"'E'"'"', '"'"'1,0'"'"', True)" ]'
+    mira "caso-estima --echelon con un índice de menos: estado 1, y lo dice" \
+         '"$CLI" caso-estima "$YS" C1 --echelon 1 2>&1 | grep -q "un índice por serie"'
+    mira "caso-estima --echelon con --enlace: estado 1 (los cruzados los dicen los índices)" \
+         '"$CLI" caso-estima "$YS" C1 --echelon 1,0 --enlace "MINK<-MUSKRAT" 2>&1 | grep -q "los dicen los índices"'
+    mira "caso-estima --ruta X: estado 1" \
+         '"$CLI" caso-estima "$YS" C1 --ruta X --p 1 --q 0 2>&1 | grep -q "es U (los univariantes primero)"'
+    mira "caso-estima --arranque echelon sin --echelon: estado 1" \
+         '"$CLI" caso-estima "$YS" C1 --p 1 --q 0 --arranque echelon 2>&1 | grep -q "solo con --echelon"'
+    mira "caso-estructura de una forma echelon: estado 1" \
+         '"$CLI" caso-estructura "$YS" C1 c07 2>&1 | grep -q "forma echelon"'
 fi
 mira "caso-rango con una serie I(0): drvec no la admite (estado 1)" \
      '! "$CLI" caso-rango "$YS" C1 >/dev/null 2>&1'

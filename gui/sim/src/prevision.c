@@ -692,15 +692,17 @@ static void texto_prev( Sim *m )
 
 /* DIEBOLD-MARIANO (lib/fcomp, el de drtran_gui): A son los univariantes, B
  * el sistema; DM > 0, el sistema preve mejor. Escribe las dos celdas y
- * cuenta los significativos al 5 %.                                     */
+ * cuenta los contrastados y, de ellos, los significativos al 5 %. Donde no
+ * hay con que contrastar (n/h < FC_NEFF_MIN) las celdas quedan vacias.     */
 static void celdas_dm( const double *eu, const double *es, int n, int h,
-                       gchar **dm, gchar **pv, int *sig )
+                       gchar **dm, gchar **pv, int *sig, int *con )
 {
     double st, p;
 
     if (n >= 2 && fc_dm_errores( eu, es, n, h, &st, &p )) {
         *dm = g_strdup_printf( "%.2f", st );
         *pv = g_strdup_printf( "%.3f", p );
+        (*con)++;
         if (p < 0.05) (*sig)++;
     } else {
         *dm = g_strdup( "" );
@@ -757,7 +759,7 @@ static void evaluacion_vec( Sim *m )
     const SisSerie *s0 = &m->sis.s[0];
     long fin = (long) s0->fin_anio * s0->freq + s0->fin_per - 1;
     GHashTable *real = g_hash_table_new_full( g_str_hash, g_str_equal, g_free, g_free );
-    int i, j, k, H = P->rvec.horizonte, gana = 0, total = 0, origenes, sig = 0;
+    int i, j, k, H = P->rvec.horizonte, gana = 0, total = 0, origenes, sig = 0, con = 0;
     GHashTable *og = g_hash_table_new( g_direct_hash, g_direct_equal );
 
     gtk_list_store_clear( st );
@@ -815,7 +817,7 @@ static void evaluacion_vec( Sim *m )
             h = g_strdup_printf( "%d", n );
             a = g_strdup_printf( "%.6g", sv ); b = g_strdup_printf( "%.6g", su );
             c = su > 0 ? g_strdup_printf( "%.3f", sv / su ) : g_strdup( "" );
-            celdas_dm( eu, es, n < 2048 ? n : 2048, j, &dm, &pv, &sig );
+            celdas_dm( eu, es, n < 2048 ? n : 2048, j, &dm, &pv, &sig, &con );
             gtk_list_store_append( st, &it );
             gtk_list_store_set( st, &it, E_SER, m->sis.s[i].nombre, E_H, j, E_N, n, E_SIS, a, E_UNI, b,
                                 E_RAZ, c, E_DM, dm, E_P, pv, -1 );
@@ -826,8 +828,9 @@ static void evaluacion_vec( Sim *m )
                        "Fuera de muestra, el VEC y los univariantes sobre los mismos %d orígenes (los "
                        "de drvec: los que comprueban los %d pasos): el VEC prevé mejor en %d de %d "
                        "series y horizontes (RMSE VEC / univariantes < 1). Diebold-Mariano: %d "
-                       "diferencia%s significativa%s al 5 %%.", origenes, H, gana, total, sig,
-                       sig == 1 ? "" : "s", sig == 1 ? "" : "s" );
+                       "diferencia%s significativa%s al 5 %% en las %d con contraste (n/h de al "
+                       "menos %d).", origenes, H, gana, total, sig,
+                       sig == 1 ? "" : "s", sig == 1 ? "" : "s", con, FC_NEFF_MIN );
     else
         sim_veredicto( P->ver_eval, SIM_AMBAR, "La evaluación del VEC y la de los univariantes no "
                        "comparten orígenes: revisa la ventana." );
@@ -843,7 +846,7 @@ static void evaluacion( Sim *m )
     {
     PagPrev *P = &m->pv;
     GtkListStore *st = GTK_LIST_STORE(gtk_tree_view_get_model( GTK_TREE_VIEW(P->l_eval) ));
-    int k, j, gana = 0, total = 0, sig = 0;
+    int k, j, gana = 0, total = 0, sig = 0, con = 0;
 
     gtk_list_store_clear( st );
     if (!P->ve || P->ve->nev == 0) {
@@ -888,7 +891,7 @@ static void evaluacion( Sim *m )
                 q = sqrt( q / np );
                 if (np != h->n || fabs( q - h->rmse ) > 1e-4 * ( h->rmse > 1 ? h->rmse : 1 )) np = 0;
             }
-            celdas_dm( eu, es, np, h->h, &dm, &pv, &sig );
+            celdas_dm( eu, es, np, h->h, &dm, &pv, &sig, &con );
             if (hd) { total++; gana += h->rmse < hd->rmse; }
             gtk_list_store_append( st, &it );
             gtk_list_store_set( st, &it, E_SER, e->nombre, E_H, h->h, E_N, h->n, E_SIS, a, E_UNI, b,
@@ -902,8 +905,10 @@ static void evaluacion( Sim *m )
                        "Fuera de muestra (%d orígenes; n, los que tienen dato con que comparar), "
                        "el sistema prevé mejor que los univariantes en %d de %d series y "
                        "horizontes (RMSE sistema / univariantes < 1). Diebold-Mariano: %d "
-                       "diferencia%s significativa%s al 5 %%.",
-                       P->ve->ev_origenes, gana, total, sig, sig == 1 ? "" : "s", sig == 1 ? "" : "s" );
+                       "diferencia%s significativa%s al 5 %% en las %d con contraste (n/h de al "
+                       "menos %d).",
+                       P->ve->ev_origenes, gana, total, sig, sig == 1 ? "" : "s", sig == 1 ? "" : "s",
+                       con, FC_NEFF_MIN );
     else
         sim_veredicto( P->ver_eval, SIM_AMBAR, "La evaluación del sistema, sin la de los univariantes "
                        "con la que compararla." );

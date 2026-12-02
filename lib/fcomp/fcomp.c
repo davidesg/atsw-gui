@@ -51,7 +51,12 @@ static int dm( const double *la, const double *lb, int n, int h,
    double dbar = 0.0, lrv = 0.0, *dc;
    int    i, k;
 
-   if ( n < 2 ) return 0;
+   /* Las previsiones a h pasos de origenes consecutivos comparten h-1 datos:
+    * hay unas n/h independientes. Con menos de FC_NEFF_MIN no hay contraste:
+    * la HAC rectangular con h-1 retardos tiende a cero por identidad cuando
+    * h se acerca a n (la suma de todas las autocovarianzas de una serie
+    * centrada es cero) y el estadistico se dispara.                       */
+   if ( n < 2 || n < FC_NEFF_MIN * h ) return 0;
    dc = malloc( n * sizeof *dc );
    if ( !dc ) return 0;
    for ( i = 0; i < n; i++ ) dbar += la[i] - lb[i];
@@ -60,19 +65,15 @@ static int dm( const double *la, const double *lb, int n, int h,
 
    for ( i = 0; i < n; i++ ) lrv += dc[i] * dc[i];
    lrv /= n;
-   {
-   double l0 = lrv;
-
    for ( k = 1; k < h && k < n; k++ ) {
       double s = 0.0;
 
       for ( i = k; i < n; i++ ) s += dc[i] * dc[i - k];
       lrv += 2.0 * s / n;
    }
-   /* varianza degenerada: se cae a la iid, como el guion de Python */
-   if ( lrv <= 0.0 ) lrv = l0;
-   }
    free( dc );
+   /* una HAC que no es positiva no da contraste. No se cae a la varianza
+    * iid: ignora el solape y da por significativo lo que no lo es.        */
    if ( lrv <= 0.0 ) return 0;
 
    *stat = dbar / sqrt( lrv / n );

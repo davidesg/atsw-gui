@@ -3725,7 +3725,7 @@ static int caso_estima( const char *path, const char *caso )
                     g_string_append_printf( t, "    h = %2d  RMSE %.4f frente a %.4f, cociente %.3f; DM %.2f (p = %.3f)\n",
                                             z->h, z->rmse_b, z->rmse_a, z->ratio, z->dm, z->p );
                 else
-                    g_string_append_printf( t, "    h = %2d  RMSE %.4f frente a %.4f, cociente %.3f; DM no calculable\n",
+                    g_string_append_printf( t, "    h = %2d  RMSE %.4f frente a %.4f, cociente %.3f; sin contraste (n/h < 5 o varianza no positiva)\n",
                                             z->h, z->rmse_b, z->rmse_a, z->ratio );
                 }
             g_string_append( t, "    (un cociente < 1 es que la transferencia prevé mejor; DM > 0, con su p)\n" );

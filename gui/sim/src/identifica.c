@@ -373,5 +373,27 @@ GtkWidget *identifica_pagina_new( Sim *m )
     I->ver_sigma = veredicto_new();
     gtk_box_pack_start( GTK_BOX(caja), I->ver_lectura, FALSE, FALSE, 0 );
     gtk_box_pack_start( GTK_BOX(caja), I->ver_sigma, FALSE, FALSE, 0 );
-    return caja;
+
+    /* DOS VISTAS, una por ruta (docs/ESTUDIO-ruta-v.md §4.4): la CCF de los
+       residuos de la puerta para la U, y el vector (vector.c) para la V y la
+       forma echelon. La que se ve sigue a la ruta de «4 · Modelo».      */
+    {
+        GtkWidget *pag = gtk_box_new( GTK_ORIENTATION_VERTICAL, 0 );
+        GtkWidget *pila = gtk_stack_new(), *sw = gtk_stack_switcher_new();
+        GtkWidget *vv = gtk_scrolled_window_new( NULL, NULL );
+        gtk_container_add( GTK_CONTAINER(vv), vector_caja_new( m ) );
+        /* una pila solo cambia a un hijo visible: se ven ya, no al mostrar la ventana */
+        gtk_widget_show_all( caja );
+        gtk_widget_show_all( vv );
+        gtk_stack_add_titled( GTK_STACK(pila), caja, "u", "Ruta U: la CCF de la puerta" );
+        gtk_stack_add_titled( GTK_STACK(pila), vv, "v", "Ruta V: el vector (Tiao y Box)" );
+        gtk_stack_switcher_set_stack( GTK_STACK_SWITCHER(sw), GTK_STACK(pila) );
+        gtk_widget_set_halign( sw, GTK_ALIGN_CENTER );
+        gtk_widget_set_margin_top( sw, 8 );
+        gtk_box_pack_start( GTK_BOX(pag), sw, FALSE, FALSE, 0 );
+        gtk_box_pack_start( GTK_BOX(pag), pila, TRUE, TRUE, 0 );
+        m->vv.pila = pila;
+        m->vv.ruta_vista = SIS_RUTA_U;
+        return pag;
+    }
 }

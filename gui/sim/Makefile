@@ -16,7 +16,7 @@ LIB = ../../lib
 ENG = ../../engines/drvarma
 
 SRC = src/main.c src/ventana.c src/series.c src/puerta.c src/rango.c src/restricciones.c src/proyecto.c \
-      src/identifica.c src/modelo.c src/estima.c src/diagnosis.c src/pagina.c src/plotshim.c src/prevision.c src/estructura.c \
+      src/identifica.c src/modelo.c src/estima.c src/diagnosis.c src/pagina.c src/plotshim.c src/prevision.c src/estructura.c src/vector.c \
       $(LIB)/sistema/sistema.c \
       $(LIB)/outvarma/outvarma.c $(LIB)/outvec/outvec.c $(LIB)/trabajo/trabajo.c \
       $(LIB)/outdiag/outdiag.c \

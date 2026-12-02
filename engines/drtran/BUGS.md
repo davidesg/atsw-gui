@@ -110,3 +110,51 @@ latente. Si un día aparece, la guarda es la de aquí.
 
 Con el arreglo, `repro.py` sale con 0: las cuatro corridas acaban en
 0.3 s (las dos que colgaban, con rc = 0).
+
+## BUG-0059 — sin DISPLAY, `-f H -L` corta la corrida a medias
+
+**Encontrado:** 2026-12-01, con las pruebas sin pantalla de sim_gui (ruta V,
+fase 2).
+**Dónde:** `src/gnuplot_i.c:277` (`gnuplot_init`), alcanzado desde
+`src/fuf_graphic.c:24` (`forecast_graphic`), que llama `src/drtran.c:1586`
+para la figura del informe LaTeX/PDF (`-L`).
+**Abierto.**
+
+### Síntoma
+
+Sin la variable `DISPLAY` (Linux), `drtran Y.pre X.pre … -f 12 -L` escribe
+`ERROR: Cannot find DISPLAY variable` y sale con 1. El `.out` queda cortado
+(le faltan las dos últimas líneas de la descomposición de la varianza y el
+cierre) y no hay PDF. Con `DISPLAY` apuntando a una pantalla que **no
+existe** (`:99`) la misma corrida acaba con 0, el `.out` entero y el PDF.
+
+### Por qué
+
+`gnuplot_i` arranca gnuplot con `FAIL_IF (getenv("DISPLAY") == NULL, …)`,
+y `FAIL_IF` hace `exit(EXIT_FAILURE)` desde dentro de la biblioteca, a mitad
+de la previsión. Pero la figura no usa la pantalla: `forecast_graphic` pone
+enseguida `set terminal postscript eps` y escribe un `.eps`, que luego pasa
+por `epstopdf`. La exigencia viene de la biblioteca de terceros, pensada
+para ventanas (`wxt`, `x11`).
+
+### Cuándo pasa
+
+Siempre que se pide `-L` con estacionalidad (`freq > 1`) y gnuplot instalado,
+sin `DISPLAY`: un servidor, la CI, un MCP o una GUI sin X (Wayland puro, el
+backend broadway). Sin gnuplot la figura se salta y no pasa. El porte no
+lo tiene: su `-L` escribe un informe HTML, sin gnuplot.
+
+### Arreglo propuesto
+
+En `gnuplot_init`, quitar la comprobación de `DISPLAY` (la terminal la fija
+quien dibuja) o, si se quiere conservar para el uso con ventana, que
+`forecast_graphic` no pase por ella. En cualquier caso, que un fallo de la
+figura no aborte la corrida: sin figura, el informe sale con la tabla sola,
+como cuando no hay gnuplot. No cambia ninguna corrida que hoy acabe.
+
+### Reproducción
+
+`bugs/BUG-0059-repro/repro.py`: la corrida IPC ← WTI del manual (b = 0,
+r = 1, s = 0, `-f 12 -L`) sin `DISPLAY` y, de control, con `DISPLAY=:99`;
+sale con 1 mientras la primera no acabe como el control (2 si no hay
+gnuplot o pdflatex para comprobarlo).

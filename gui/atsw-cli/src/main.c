@@ -3552,9 +3552,11 @@ static int caso_simplifica( const char *path, const char *caso, const char *corr
         n++; npr += pr;
         }
     if ( n == 0 )
-        { g_string_free( z, TRUE ); g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
-          return falla( "Ningún coeficiente %sde %s/%s tiene |t| < %g: no hay qué simplificar.",
-                        mo->ruta == SIS_RUTA_U ? "cruzado " : "cruzado ni propio ", caso, corrida, k_t ); }
+        {
+        const char *cuales = mo->ruta == SIS_RUTA_U ? "cruzado " : "cruzado ni propio ";
+        g_string_free( z, TRUE ); g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
+        return falla( "Ningún coeficiente %sde %s/%s tiene |t| < %g: no hay qué simplificar.", cuales, caso, corrida, k_t );
+        }
     /* A caso_estima_sis, como si lo pidiera la linea de ordenes: el modelo de
        la corrida (con su ruta, sus indices y su arranque), sus ceros y los
        nuevos, hijo de ella, y la LR contra ella                          */

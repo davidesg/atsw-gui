@@ -863,7 +863,7 @@ alta la corrida como si hubiera estimado.
 
 ### Arreglo (2026-12-03)
 
-Si, con sus ceros, el AR propio que arranca del univariante no es
+Si, con sus ceros (y solo si se ha puesto alguno), el AR propio que arranca del univariante no es
 estacionario (o el MA no es invertible), lo propio arranca en cero, como
 cuando el univariante no cabe en p. El bloque de la ruta V lo dice en una
 nota por serie. Además, el error de [4] va también al `.out`.

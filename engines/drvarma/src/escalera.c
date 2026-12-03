@@ -638,13 +638,17 @@ static void v_sustituye(int pc, int qc)
            univariante puede no ser estacionario (o invertible). Entonces lo
            propio arranca en cero, como cuando el univariante no cabe.     */
         v_cero_ar[i] = v_cero_ma[i] = 0;
-        if (p > 0 && da > 0 && da <= p && own_ma_modulus(Tm[i].Ar1[1], p) >= 1.0) {
+        {   int za = 0, zm = 0;
+            for (k = 1; k <= p && k <= ESC_MAXLAG; k++) za |= v_zar[i][k];
+            for (k = 1; k <= q && k <= ESC_MAXLAG; k++) zm |= v_zma[i][k];
+        if (za && da > 0 && da <= p && own_ma_modulus(Tm[i].Ar1[1], p) >= 1.0) {
             for (k = 1; k <= p; k++) Tm[i].Ar1[1][k] = 0.0;
             v_cero_ar[i] = 1;
         }
-        if (q > 0 && dm > 0 && dm <= q && own_ma_modulus(Tm[i].Ma1[1], q) >= 1.0) {
+        if (zm && dm > 0 && dm <= q && own_ma_modulus(Tm[i].Ma1[1], q) >= 1.0) {
             for (k = 1; k <= q; k++) Tm[i].Ma1[1][k] = 0.0;
             v_cero_ma[i] = 1;
+        }
         }
         ar_deg[i] = total_ar_order(&Tm[i]);
         ma_deg[i] = total_ma_order(&Tm[i]);

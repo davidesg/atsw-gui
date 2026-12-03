@@ -572,6 +572,8 @@ static int v_on = 0;             /* la sustitucion ya esta hecha: el molde lleva
 static int v_reg_ar[ESC_MAX + 1], v_reg_ma[ESC_MAX + 1];   /* grados regulares (tras sustituir) */
 static int v_fac_ar[ESC_MAX + 1], v_fac_ma[ESC_MAX + 1];   /* grados del factor de fila */
 static int v_uni_ar[ESC_MAX + 1], v_uni_ma[ESC_MAX + 1];   /* grados regulares del univariante */
+static int v_cero_ar[ESC_MAX + 1], v_cero_ma[ESC_MAX + 1]; /* con sus ceros no era admisible: en cero (BUG-0011) */
+static real own_ma_modulus(const real *c, int q);
 
 /* El modelo de la serie i con solo su parte regular (regular = 1) o solo el
    resto, los factores anuales y de frecuencia fija (regular = 0): una copia
@@ -632,6 +634,22 @@ static void v_sustituye(int pc, int qc)
             if (v_zar[i][k]) { Tm[i].Ia1[1][k] = 0; Tm[i].Ar1[1][k] = 0.0; }
         for (k = 1; k <= q && k <= ESC_MAXLAG; k++)
             if (v_zma[i][k]) { Tm[i].Im1[1][k] = 0; Tm[i].Ma1[1][k] = 0.0; }
+        /* BUG-0011: los ceros se aplican al arranque, y lo que queda del
+           univariante puede no ser estacionario (o invertible). Entonces lo
+           propio arranca en cero, como cuando el univariante no cabe.     */
+        v_cero_ar[i] = v_cero_ma[i] = 0;
+        {   int za = 0, zm = 0;
+            for (k = 1; k <= p && k <= ESC_MAXLAG; k++) za |= v_zar[i][k];
+            for (k = 1; k <= q && k <= ESC_MAXLAG; k++) zm |= v_zma[i][k];
+        if (za && da > 0 && da <= p && own_ma_modulus(Tm[i].Ar1[1], p) >= 1.0) {
+            for (k = 1; k <= p; k++) Tm[i].Ar1[1][k] = 0.0;
+            v_cero_ar[i] = 1;
+        }
+        if (zm && dm > 0 && dm <= q && own_ma_modulus(Tm[i].Ma1[1], q) >= 1.0) {
+            for (k = 1; k <= q; k++) Tm[i].Ma1[1][k] = 0.0;
+            v_cero_ma[i] = 1;
+        }
+        }
         ar_deg[i] = total_ar_order(&Tm[i]);
         ma_deg[i] = total_ma_order(&Tm[i]);
         free_vector(ca, 0, p > da ? p : da);
@@ -3766,6 +3784,12 @@ int escalera_main(int argc, char *argv[])
                     fprintf(f, "  Note: %s's univariate model has a regular MA(%d): this model,\n"
                                "        with %s = %d, does not contain it.\n", Ts[k2].name, v_uni_ma[k2],
                             ech_on ? "its index" : "q", v_reg_ma[k2]);
+                if (v_cero_ar[k2])
+                    fprintf(f, "  Note: with its zeros, %s's univariate AR is not stationary:\n"
+                               "        its own AR starts at zero.\n", Ts[k2].name);
+                if (v_cero_ma[k2])
+                    fprintf(f, "  Note: with its zeros, %s's univariate MA is not invertible:\n"
+                               "        its own MA starts at zero.\n", Ts[k2].name);
             }
             fprintf(f, "\n");
         }
@@ -3775,6 +3799,7 @@ int escalera_main(int argc, char *argv[])
     fit_run(&D, 1);
     if (D.ifault) {
         printf("ERROR: diagonal system failed: %s\n", fault_msg(D.ifault));
+        fprintf(outputv, "ERROR: diagonal system failed: %s\n", fault_msg(D.ifault));
         fclose(outputv);
         return 3;
     }

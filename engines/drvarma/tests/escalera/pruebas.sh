@@ -760,6 +760,27 @@ awk '$1 == "D" && $2 == 1 {print $3, $4; exit}' "$TMP/m3.out" | grep -q "^-0.008
 "$BIN" "$EI" "$EW" 1 0 -matrices -o "$TMP/mx" > /dev/null 2>&1
 [ $? -ne 0 ] && bien "-matrices con ordenes cruzados distintos de 0 0 es un error" || falla "-matrices acepta p = 1"
 
+# 10i''. BUG-0011: por la ruta V, un cero propio puede dejar no estacionario
+#     el AR del univariante del que arranca lo propio. Entonces arranca en
+#     cero, y la nota lo dice. El horno de gas (tiao_box): el CO2, un AR(5)
+#     en niveles, sin su B^5; con los nueve ceros de simplificar el VAR(6),
+#     la LR contra el VAR(6) (logL -2638.762693) es la de sima, 6.21 con 9 gl.
+B11=bugs/BUG-0011-repro
+llb11() { awk -v v="$2" '/^Exact log-likelihood:/ { d = $3 - v; if (d < 0) d = -d; ok = (d < 1e-4) } END { exit !ok }' "$1"; }
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -zero "phi_CO2[B^5]" -o "$TMP/b11a" > /dev/null 2>&1
+llb11 "$TMP/b11a.out" -2638.928626 \
+    && grep -q "with its zeros, CO2's univariate AR is not stationary" "$TMP/b11a.out" \
+    && bien "BUG-0011: ruta V con phi_CO2[B^5] = 0: estima (logL -2638.928626) y lo propio arranca en cero" \
+    || falla "BUG-0011: la ruta V con un cero propio no estima"
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -zero "AR1[CO2<-GAS], AR2[CO2<-GAS], AR3[GAS<-CO2], AR4[GAS<-CO2], AR4[CO2<-GAS], AR5[GAS<-CO2], AR5[CO2<-GAS], AR6[GAS<-CO2], phi_CO2[B^5]" -o "$TMP/b11b" > /dev/null 2>&1
+llb11 "$TMP/b11b.out" -2641.868329 \
+    && bien "BUG-0011: los nueve ceros de simplificar el VAR(6) del horno: logL -2641.868329 (LR 6.21, 9 gl)" \
+    || falla "BUG-0011: la simplificacion del horno no da -2641.868329"
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -o "$TMP/b11c" > /dev/null 2>&1
+llb11 "$TMP/b11c.out" -2638.762693 && ! grep -q "starts at zero" "$TMP/b11c.out" \
+    && bien "BUG-0011: sin ceros propios no cambia nada (VAR(6), -2638.762693)" \
+    || falla "BUG-0011: el VAR(6) del horno sin ceros ha cambiado"
+
 # 10j. -start echelon: la siembra de la etapa II de Lutkepohl y Poskitt. Es
 #     _echelon_start del porte: el mismo punto de partida (las mismas
 #     lambdas cuando hay que recoger las raices), las mismas iteraciones y

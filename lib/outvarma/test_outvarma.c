@@ -412,6 +412,11 @@ int main( int argc, char **argv )
    if ( argc != 2 ) { fprintf( stderr, "uso: test_outvarma DIR\n" ); return 2; }
    ok( ov_parse( "Program : drtran 3.0\n", &v ) == 1, "un .out que no es de la escalera se rechaza" );
    ok( ov_parse_file( "/no/existe.out", &v ) == -1, "un fichero que no existe: -1" );
+   /* drvarma BUG-0011: el error del sistema diagonal va al .out, y es un fallo */
+   ok( ov_parse( "Program          : drvarma 5.0.0 (ladder mode: .pre input)\n"
+                 "ERROR: diagonal system failed: AR nonstationary\n", &v ) == 0
+       && v.fallo && !v.tiene_logl && strstr( v.fallo_msg, "diagonal system failed" ),
+       "un «ERROR:» del motor en el .out es un fallo, con su frase" );
    puerta( argv[1] );
    ar2( argv[1] );
    rec( argv[1] );

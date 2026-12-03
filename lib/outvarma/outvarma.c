@@ -739,6 +739,13 @@ int ov_parse( const char *texto, VarmaOut *v )
          copia( v->fallo_msg, sizeof v->fallo_msg, s + 5 );
          continue;
       }
+      /* «ERROR: ...» en el .out: el motor no llego a estimar (BUG-0011 de
+         drvarma: el sistema diagonal que no se puede evaluar).          */
+      if ( empieza( s, "ERROR:" ) ) {
+         v->fallo = 1;
+         copia( v->fallo_msg, sizeof v->fallo_msg, s );
+         continue;
+      }
       if ( empieza( s, "ESTIMATED MODEL" ) ) {
          v->solo_diagonal = strstr( s, "diagonal system" ) != NULL;
          continue;

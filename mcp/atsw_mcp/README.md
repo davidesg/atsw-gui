@@ -96,6 +96,7 @@ orden que arma sim_gui— y lib/outvarma. Primer paso del hito: la parte VARMA.
 | `load_pre` | el caso de SIM, con las series en el orden del sistema (el de Cholesky) | `atsw-cli proyecto caso-nuevo --motor drvarma` |
 | `run_gate` | N1, la puerta del diagonal, y las CCF de sus residuos par a par (N2) | `atsw-cli caso-puerta` |
 | `lag_order` | N2v/N3, VAR(1..pmax) por la ruta V, por MV exacta: la LR de cada paso, AIC, BIC; la diagonal aparte | `atsw-cli caso-ordenes` |
+| `identify_matrices` | N2v, las matrices de Tiao y Box (R_k, S_k, Φ_k y M(l)) por mínimos cuadrados (`-matrices`) | `atsw-cli caso-matrices` |
 | `identify_echelon` | N2v, los índices de Kronecker de la forma echelon (`-echelon search`, SC o HQ) | `atsw-cli caso-indices` |
 | `estimate` | N3/N4, un VARMA como corrida: `p`, `q`, `diagcov`, `links`, `zeros`, `from_run`; `route` (U o V), `indices` (la forma echelon), `start`; la LR (frente a las univariantes, o al mismo sin cruzados en la V y en echelon), el factor de fila, Hosking, JB y la tabla de drvarma | `atsw-cli caso-estima` |
 | `rank_test` | C1, el rango (drvec -lrtest): sin `B`, la asintótica (orientación); con `B`, el bootstrap aparte | `atsw-cli caso-rango [--bootstrap B --aparte]` |

@@ -91,9 +91,10 @@ static gboolean    k_aparte, k_rehacer, k_estado;
 static double      k_t = 1.0;           /* caso-simplifica --t: el umbral de |t|  */
 /* LA RUTA (docs/ESTUDIO-ruta-v.md §4.7): caso-estima --ruta U|V, --echelon
    1,0 (la forma echelon), --arranque motor|cero|ols|echelon; caso-ordenes
-   --pmax N; caso-indices --nmax N --criterio SC|HQ                      */
+   --pmax N; caso-indices --nmax N --criterio SC|HQ; caso-matrices
+   --retardos K (0: el del motor, max(6, la frecuencia))                 */
 static const char *k_ruta = NULL, *k_echelon = NULL, *k_arranque = NULL, *k_criterio = NULL;
-static int         k_pmax = 3, k_nmax = 3;
+static int         k_pmax = 3, k_nmax = 3, k_retardos = 0;
 static gboolean    k_pasar_mt;          /* caso-estructura --pasar-mt             */
 /* caso-simplifica: la corrida contra la que caso_estima_sis da la LR */
 static double      k_contra_ll = 0.0;
@@ -3473,6 +3474,120 @@ static int caso_indices( const char *path, const char *caso )
     return 0;
 }
 
+/* caso-matrices P CASO [--retardos K]: sima identify_matrices. drvarma
+   -matrices sobre las estacionarias de la puerta: R_k y S_k de Jenkins y
+   Alavi, las S_k(q), y la autorregresion por pasos de Tiao y Box, M(l) con
+   su p. Un artefacto del caso, <C>_matrices, el mismo que lee sim_gui.
+   Los simbolos van por filas: «+-.+» con dos series es la fila 1, «+ -», y
+   la 2, «. +» (+ y - fuera de dos errores estandar).                   */
+static void js_simbolos( GString *t, const char *sim, int m )
+{
+    int i;
+    g_string_append_c( t, '[' );
+    for ( i = 0; i < m; i++ )
+        g_string_append_printf( t, "%s\"%.*s\"", i ? ", " : "", m, sim[0] ? sim + i * m : "" );
+    g_string_append_c( t, ']' );
+}
+
+static void tx_simbolos( GString *t, const char *sim, int m, int i )
+{
+    int j;
+    for ( j = 0; j < m; j++ ) g_string_append_printf( t, "%s%c", j ? " " : "", sim[0] ? sim[i * m + j] : ' ' );
+}
+
+static int caso_matrices( const char *path, const char *caso )
+{
+    char          why[1024], base[PR_RUTA], buf[256];
+    Proyecto     *p = abre( path, why, sizeof why );
+    Sistema      *sis;
+    VarmaOut     *o;
+    const OvMatrices *x;
+    const char   *av[SIS_MAX_SER + 16];
+    EngineResult  r;
+    GString      *t, *h;
+    gchar        *out;
+    int           k, i, l, q, n, K, w;
+
+    if ( !p ) return falla( "%s", why );
+    if ( k_retardos < 0 || k_retardos > 24 ) { g_free( p ); return falla( "--retardos: de 1 a 24 (0, el del motor)." ); }
+    sis = g_new0( Sistema, 1 );
+    if ( sis_con_puerta( p, caso, sis, why, sizeof why ) != 0 ) { g_free( sis ); g_free( p ); return falla( "%s", why ); }
+    pr_corrida_ruta( p, caso, "matrices", NULL, base, sizeof base );
+    k = sis_orden_matrices( sis, k_retardos, base, buf, sizeof buf, av, G_N_ELEMENTS( av ) - 1 );
+    if ( k < 0 ) { g_free( sis ); g_free( p ); return falla( "La orden no cabe." ); }
+    av[k] = NULL;
+    r = corre_artefacto( path, caso, base, av, "matrices" );
+    out = g_strdup_printf( "%s.out", base );
+    o = g_new0( VarmaOut, 1 );
+    if ( ov_parse_file( out, o ) != 0 || !o->mat.hay || !o->mat.nM )
+        {
+        gchar *m = g_strdup( r.message );
+        engine_result_clear( &r ); g_free( o ); g_free( out ); g_free( sis ); g_free( p );
+        falla( "%s Las matrices no salieron en el .out.", m ); g_free( m );
+        return 1;
+        }
+    engine_result_clear( &r );
+    x = &o->mat; n = x->m; K = x->K < OV_MAX_MLAG ? x->K : OV_MAX_MLAG;
+    h = g_string_new( "" );
+    for ( l = 1; l < x->p_ml; l++ )
+        if ( x->pM[l - 1] >= 0.05 ) g_string_append_printf( h, "%s%d", h->len ? ", " : "", l );
+    t = g_string_new( "" );
+    if ( json )
+        {
+        g_string_append( t, "{\"ok\": true, " );
+        js_par( t, "caso", caso );
+        g_string_append_printf( t, ", \"retardos\": %d, \"nobs\": %d, \"nobs_ar\": %d, \"gl\": %d, \"p_ml\": %d, ",
+                                x->K, x->n, x->T, x->df, x->p_ml );
+        js_par( t, "huecos", h->str ); g_string_append( t, ", \"series\": [" );
+        for ( i = 0; i < n; i++ ) { g_string_append( t, i ? ", " : "" ); js_cadena( t, x->noms[i] ); }
+        g_string_append( t, "], \"retardo\": [" );
+        for ( k = 0; k < K; k++ )
+            {
+            g_string_append_printf( t, "%s{\"k\": %d, \"R\": ", k ? ", " : "", k + 1 );
+            js_simbolos( t, x->r[k], n );
+            g_string_append( t, ", \"S\": " ); js_simbolos( t, x->s[k], n );
+            for ( q = 1; q <= x->qmax && q <= OV_MAX_MQ; q++ )
+                { g_string_append_printf( t, ", \"S(%d)\": ", q ); js_simbolos( t, x->sq[q - 1][k], n ); }
+            g_string_append( t, ", \"Phi\": " ); js_simbolos( t, x->ph[k], n );
+            if ( k < x->nM )
+                { g_string_append( t, ", " ); js_num( t, "M", x->M[k] ); g_string_append( t, ", " );
+                  js_num( t, "p_valor", x->pM[k] ); g_string_append( t, ", " ); js_num( t, "aic", x->aic[k] ); }
+            g_string_append_c( t, '}' );
+            }
+        g_string_append( t, "], " );
+        js_par( t, "out", out ); g_string_append( t, "}\n" );
+        }
+    else
+        {
+        w = 2 * n - 1;
+        g_string_append_printf( t, "%s: las matrices de Tiao y Box, por mínimos cuadrados sobre las estacionarias de la "
+                                "puerta (%d observaciones, %d retardos)\n\n", caso, x->n, x->K );
+        g_string_append( t, "  series, en orden:" );
+        for ( i = 0; i < n; i++ ) g_string_append_printf( t, " %s", x->noms[i] );
+        g_string_append_printf( t, "\n\n   k   %-*s   %-*s   %-*s        M(k)   p-valor\n", w < 3 ? 3 : w, "R_k",
+                                w < 3 ? 3 : w, "S_k", w < 5 ? 5 : w, "Phi_k" );
+        for ( k = 0; k < K; k++ )
+            for ( i = 0; i < n; i++ )
+                {
+                if ( i == 0 ) g_string_append_printf( t, "  %2d   ", k + 1 ); else g_string_append( t, "       " );
+                tx_simbolos( t, x->r[k], n, i );  g_string_append_printf( t, "%*s   ", ( w < 3 ? 3 : w ) - w, "" );
+                tx_simbolos( t, x->s[k], n, i );  g_string_append_printf( t, "%*s   ", ( w < 3 ? 3 : w ) - w, "" );
+                tx_simbolos( t, x->ph[k], n, i ); g_string_append_printf( t, "%*s", ( w < 5 ? 5 : w ) - w, "" );
+                if ( i == 0 && k < x->nM ) g_string_append_printf( t, "  %10.2f  %8.4f", x->M[k], x->pM[k] );
+                g_string_append_c( t, '\n' );
+                }
+        g_string_append_printf( t, "\n+ y -: fuera de dos errores estándar; .: dentro. Por M(l) al 5 %%, el último l "
+                                "significativo es %d%s%s%s. M(l) contrasta Phi_l = 0 con %d g.l. (%d observaciones "
+                                "comunes). Un corte de S_k tras p sugiere un AR(p); uno de R_k tras q, un MA(q). Es una "
+                                "guía por mínimos cuadrados: el orden se contrasta por MV exacta con caso-ordenes. Las "
+                                "cifras, en el .out:\n  %s\n", x->p_ml, h->len ? " (no significativos por el camino: " : "",
+                                h->str, h->len ? ")" : "", x->df, x->T, out );
+        }
+    fputs( t->str, stdout );
+    g_string_free( t, TRUE ); g_string_free( h, TRUE ); g_free( o ); g_free( out ); g_free( sis ); g_free( p );
+    return 0;
+}
+
 /* ------------------------------------------------------------------------ */
 /* SIM: simplificar y «¿es una red?» (N4s y N4t de sima; sim_gui,            */
 /* estructura.c), sobre un VARMA estimado                                   */
@@ -4313,6 +4428,7 @@ static void uso( FILE *f )
            "                                        SIM: la forma echelon (por la ruta V), con sus índices\n"
            "  caso-ordenes P CASO [--pmax 3]        SIM: VAR(1..pmax) por la ruta V, por MV exacta, y su LR\n"
            "  caso-indices P CASO [--nmax 3] [--criterio SC|HQ]   SIM: los índices de la forma echelon\n"
+           "  caso-matrices P CASO [--retardos K]   SIM: las matrices de Tiao y Box (R_k, S_k, M(l)), por MCO\n"
            "  caso-estima P CASO --r R --p N --q N [--normaliza \"A,B\"] [--caso-det C] [--desde cNN]\n"
            "                                        SIM: un VEC con drvec, tras la puerta\n"
            "  caso-rango P CASO [--p N --q N --caso-det C] [--bootstrap B --aparte] [--rehacer] | --estado\n"
@@ -4386,6 +4502,7 @@ int main( int argc, char **argv )
         else if ( !strcmp( argv[i], "--arranque" ) && i + 1 < argc ) k_arranque = argv[++i];
         else if ( !strcmp( argv[i], "--pmax" ) && i + 1 < argc ) k_pmax = atoi( argv[++i] );
         else if ( !strcmp( argv[i], "--nmax" ) && i + 1 < argc ) k_nmax = atoi( argv[++i] );
+        else if ( !strcmp( argv[i], "--retardos" ) && i + 1 < argc ) k_retardos = atoi( argv[++i] );
         else if ( !strcmp( argv[i], "--criterio" ) && i + 1 < argc ) k_criterio = argv[++i];
         else if ( !strcmp( argv[i], "--cero" ) && i + 1 < argc )
             { if ( k_ncero < K_MAX_RESTR ) k_cero[k_ncero++] = argv[++i]; else i++; }
@@ -4470,6 +4587,7 @@ int main( int argc, char **argv )
     if ( ES( 0, "caso-puerta" ) && npos == 3 ) return caso_puerta( pos[1], pos[2] );
     if ( ES( 0, "caso-ordenes" ) && npos == 3 ) return caso_ordenes( pos[1], pos[2] );
     if ( ES( 0, "caso-indices" ) && npos == 3 ) return caso_indices( pos[1], pos[2] );
+    if ( ES( 0, "caso-matrices" ) && npos == 3 ) return caso_matrices( pos[1], pos[2] );
     if ( ES( 0, "caso-rango" ) && npos == 3 ) return caso_rango( pos[1], pos[2] );
     if ( ES( 0, "caso-simplifica" ) && npos == 4 ) return caso_simplifica( pos[1], pos[2], pos[3] );
     if ( ES( 0, "caso-estructura" ) && npos == 4 ) return caso_estructura( pos[1], pos[2], pos[3] );

@@ -89,6 +89,11 @@ static const char *k_casodet = NULL;    /* --caso-det 1|2|3|pre                 
 static int         k_boot = 0;          /* caso-rango --bootstrap B                */
 static gboolean    k_aparte, k_rehacer, k_estado;
 static double      k_t = 1.0;           /* caso-simplifica --t: el umbral de |t|  */
+/* LA RUTA (docs/ESTUDIO-ruta-v.md §4.7): caso-estima --ruta U|V, --echelon
+   1,0 (la forma echelon), --arranque motor|cero|ols|echelon; caso-ordenes
+   --pmax N; caso-indices --nmax N --criterio SC|HQ                      */
+static const char *k_ruta = NULL, *k_echelon = NULL, *k_arranque = NULL, *k_criterio = NULL;
+static int         k_pmax = 3, k_nmax = 3;
 static gboolean    k_pasar_mt;          /* caso-estructura --pasar-mt             */
 /* caso-simplifica: la corrida contra la que caso_estima_sis da la LR */
 static double      k_contra_ll = 0.0;
@@ -2892,6 +2897,49 @@ static int caso_estima_vec( const char *path, Proyecto *p, const PrCaso *c, Sist
     return 0;
 }
 
+/* La ruta del modelo desde la linea de ordenes: --ruta U|V, --echelon 1,0
+   y --arranque. 0 bien; 1 con el motivo en why.                         */
+static int ruta_del_modelo( const Sistema *sis, SisModelo *mo, char *why, size_t n )
+{
+    mo->ruta = SIS_RUTA_U;
+    if ( k_ruta )
+        {
+        int r = strlen( k_ruta ) == 1 ? sis_ruta_de_letra( k_ruta[0] ) : -1;
+        if ( r != SIS_RUTA_U && r != SIS_RUTA_V )
+            { g_snprintf( why, n, "--ruta %s: es U (los univariantes primero) o V (el vector primero); la "
+                          "forma echelon se pide con --echelon y los índices.", k_ruta ); return 1; }
+        mo->ruta = r;
+        }
+    if ( k_echelon )
+        {
+        int ind[SIS_MAX_SER], k = 0, i;
+        const char *c = k_echelon;
+        if ( k_ruta && mo->ruta == SIS_RUTA_U )
+            { g_snprintf( why, n, "--echelon va por la ruta V: sin --ruta U." ); return 1; }
+        for ( i = 0; c[i]; i++ )
+            if ( !g_ascii_isdigit( c[i] ) && c[i] != ',' ) { k = -1; break; }
+        if ( k == 0 ) k = ov_lee_indices( k_echelon, ind, SIS_MAX_SER );
+        if ( k != sis->n )
+            { g_snprintf( why, n, "--echelon %s: un índice por serie, %d, en el orden del caso («1,0»).",
+                          k_echelon, sis->n ); return 1; }
+        mo->ruta = SIS_RUTA_E;
+        for ( i = 0; i < k; i++ ) mo->indices[i] = ind[i];
+        mo->p = mo->q = 0;
+        }
+    mo->arranque = SIS_ARRANQUE_MOTOR;
+    if ( k_arranque && strcmp( k_arranque, "motor" ) )
+        {
+        if ( !strcmp( k_arranque, "cero" ) || !strcmp( k_arranque, "zero" ) ) mo->arranque = SIS_ARRANQUE_CERO;
+        else if ( !strcmp( k_arranque, "ols" ) || !strcmp( k_arranque, "mco" ) ) mo->arranque = SIS_ARRANQUE_OLS;
+        else if ( !strcmp( k_arranque, "echelon" ) && mo->ruta == SIS_RUTA_E ) mo->arranque = SIS_ARRANQUE_ECHELON;
+        else
+            { g_snprintf( why, n, "--arranque %s: motor, cero u ols; echelon, solo con --echelon.", k_arranque );
+              return 1; }
+        }
+    mo->factortest = mo->ruta != SIS_RUTA_U && sis_hay_factor_fila( sis );
+    return 0;
+}
+
 /* caso-estima de un caso de SIM: N3 de sima (estimate), un VARMA como corrida
    del caso. --p N --q N (la dinamica cruzada), --diagcov, --enlace "A<-B"
    (sin ninguno, todos los pares), --cero "AR1[A<-B]" (se repite). Antes, la
@@ -2916,9 +2964,10 @@ static int caso_estima_sis( const char *path, const char *caso )
 
     if ( !p ) return falla( "%s", why );
     if ( !( c = caso_sis( p, caso, why, sizeof why ) ) ) { g_free( p ); return falla( "%s", why ); }
+    if ( k_echelon && k_p < 0 && k_q < 0 ) k_p = k_q = 0;      /* la forma echelon: 0 0 */
     if ( k_p < 0 || k_q < 0 )
         { int r0 = falla( "%s es un caso de SIM (drvarma): se estima desde atsw-sis, y un VARMA lleva --p N --q N, "
-                          "la dinámica cruzada (p = 1, q = 0 para empezar).", caso );
+                          "la dinámica cruzada (p = 1, q = 0 para empezar), o --echelon con los índices.", caso );
           g_free( p ); return r0; }
     if ( k_nrestr > 0 || k_prever > 0 || k_evaluar > 0 )
         { g_free( p ); return falla( "En un caso de SIM, --restriccion, --prever y --evaluar llegan con el siguiente "
@@ -2936,6 +2985,17 @@ static int caso_estima_sis( const char *path, const char *caso )
     mo = g_new0( SisModelo, 1 );
     sis_modelo_defecto( mo, sis->n );
     mo->p = k_p; mo->q = k_q; mo->diagcov = k_diagcov;
+    /* LA RUTA (docs/ESTUDIO-ruta-v.md §4.1): una opcion del modelo, como en
+       la pagina 4 de sim_gui. El factor de fila se contrasta solo cuando lo
+       hay (sima).                                                         */
+    if ( ruta_del_modelo( sis, mo, why, sizeof why ) != 0 )
+        { g_free( mo ); g_free( o ); g_free( sis ); g_free( p ); return falla( "%s", why ); }
+    if ( k_r > 0 && mo->ruta != SIS_RUTA_U )
+        { g_free( mo ); g_free( o ); g_free( sis ); g_free( p );
+          return falla( "El VEC (--r) va por la ruta U: --ruta V y --echelon son del VARMA en diferencias." ); }
+    if ( mo->ruta == SIS_RUTA_E && k_nenlace > 0 )
+        { g_free( mo ); g_free( o ); g_free( sis ); g_free( p );
+          return falla( "En la forma echelon los cruzados los dicen los índices: sin --enlace (para quitar uno, --cero)." ); }
     if ( k_r > 0 )
         {
         int rc = caso_estima_vec( path, p, c, sis, mo );
@@ -3017,6 +3077,21 @@ static int caso_estima_sis( const char *path, const char *caso )
         js_par( t, "clase", "VARMA" ); g_string_append( t, ", " );
         g_string_append_printf( t, "\"ruta\": \"%c\", ", o->ruta ? o->ruta : 'U' );
         g_string_append_printf( t, "\"p\": %d, \"q\": %d, \"diagcov\": %s, ", mo->p, mo->q, mo->diagcov ? "true" : "false" );
+        if ( mo->ruta == SIS_RUTA_E )
+            { char ix[128]; sis_indices_texto( mo, sis->n, ix, sizeof ix );
+              js_par( t, "indices", ix ); g_string_append( t, ", " ); }
+        if ( o->arranque[0] ) { js_par( t, "arranque", o->arranque ); g_string_append( t, ", " ); }
+        if ( o->nnotas_ruta )
+            {
+            g_string_append( t, "\"notas\": [" );
+            for ( k = 0; k < o->nnotas_ruta; k++ )
+                { if ( k ) g_string_append( t, ", " ); js_cadena( t, o->notas_ruta[k] ); }
+            g_string_append( t, "], " );
+            }
+        if ( o->factor == 1 )
+            { js_num( t, "factor_lr", o->factor_lr ); g_string_append_printf( t, ", \"factor_df\": %d, ", o->factor_df );
+              js_num( t, "factor_p", o->factor_p );
+              g_string_append_printf( t, ", \"factor_cota\": %s, ", o->factor_cota ? "true" : "false" ); }
         js_par( t, "enlaces", o->enlaces ); g_string_append( t, ", " );
         js_par( t, "optimizador", opt ); g_string_append( t, ", " );
         if ( o->tiene_logl ) { js_num( t, "logl", o->logl ); g_string_append( t, ", " ); }
@@ -3043,8 +3118,19 @@ static int caso_estima_sis( const char *path, const char *caso )
         }
     else
         {
-        g_string_append_printf( t, "%s/%s: VARMA p = %d, q = %d, Σ %s, enlaces %s\n", caso, id, mo->p, mo->q,
-                                mo->diagcov ? "diagonal" : "completa", o->enlaces[0] ? o->enlaces : "todos" );
+        if ( mo->ruta == SIS_RUTA_E )
+            {
+            char ix[128];
+            sis_indices_texto( mo, sis->n, ix, sizeof ix );
+            g_string_append_printf( t, "%s/%s: forma echelon (por la ruta V), índices %s, Σ %s\n", caso, id, ix,
+                                    mo->diagcov ? "diagonal" : "completa" );
+            }
+        else
+            g_string_append_printf( t, "%s/%s: VARMA%s p = %d, q = %d, Σ %s, enlaces %s\n", caso, id,
+                                    mo->ruta == SIS_RUTA_V ? " por la ruta V (Tiao y Box)," : "", mo->p, mo->q,
+                                    mo->diagcov ? "diagonal" : "completa", o->enlaces[0] ? o->enlaces : "todos" );
+        if ( o->arranque[0] ) g_string_append_printf( t, "  %s\n", o->arranque );
+        for ( k = 0; k < o->nnotas_ruta; k++ ) g_string_append_printf( t, "  nota del motor: %s\n", o->notas_ruta[k] );
         g_string_append_printf( t, "  optimizador: %s%s%s\n", opt, o->criterio[0] ? " · " : "", o->criterio );
         if ( o->tiene_logl ) g_string_append_printf( t, "  log-verosimilitud exacta: %.6f\n", o->logl );
         if ( o->tiene_lr )
@@ -3052,6 +3138,13 @@ static int caso_estima_sis( const char *path, const char *caso )
                                     o->lr_sin_cruzados ? "frente al mismo modelo sin cruzados (ruta V)"
                                                        : "frente a las univariantes (el diagonal)",
                                     o->lr, o->lr_df, o->lr_p );
+        if ( o->factor == 1 )
+            g_string_append_printf( t, "  el factor de fila: LR = %.4f, %d g.l., p = %.4f%s. %s\n", o->factor_lr,
+                                    o->factor_df, o->factor_p, o->factor_cota ? " (cota inferior)" : "",
+                                    o->factor_p >= 0.05 ? "Se acepta: los factores anuales de cada serie valen para su fila."
+                                                        : "Se rechaza: compara con la ruta U." );
+        else if ( o->factor == 2 )
+            g_string_append( t, "  el factor de fila: ninguna serie lleva factores anuales; no hay qué contrastar.\n" );
         if ( o->tiene_diag && o->diag.hosking.hay )
             g_string_append_printf( t, "  Hosking (retardo %d): Q = %.2f, %d g.l., p = %.4f\n", o->diag.hosking_lag,
                                     o->diag.hosking.q, o->diag.hosking.df, o->diag.hosking.p );
@@ -3082,18 +3175,327 @@ static int caso_estima_sis( const char *path, const char *caso )
 }
 
 /* ------------------------------------------------------------------------ */
+/* SIM: identificar por el vector (la ruta V y la forma echelon; sima        */
+/* lag_order e identify_echelon; sim_gui, vector.c)                         */
+/* ------------------------------------------------------------------------ */
+
+/* El caso de SIM, su sistema y la puerta superada. 0 bien. */
+static int sis_con_puerta( Proyecto *p, const char *caso, Sistema *sis, char *why, size_t n )
+{
+    const PrCaso *c;
+    SisVentana    v;
+    VarmaOut     *o;
+    char          pu[PR_RUTA];
+    int           ok;
+
+    if ( !( c = caso_sis( p, caso, why, n ) ) ) return 1;
+    if ( sis_del_caso( p, c, sis, why, n ) != 0 || sis_ventana( sis, &v, why, n ) != 0 ) return 1;
+    o = g_new0( VarmaOut, 1 );
+    pr_corrida_ruta( p, caso, "puerta", ".out", pu, sizeof pu );
+    ok = g_file_test( pu, G_FILE_TEST_EXISTS ) && ov_parse_file( pu, o ) == 0 && o->puerta.hay && o->puerta.pasa;
+    g_free( o );
+    if ( !ok )
+        { g_snprintf( why, n, "Antes, la puerta superada (caso-puerta): la ruta V parte de los mismos univariantes." );
+          return 1; }
+    return 0;
+}
+
+/* Corre drvarma con argv y deja su .out en base.out. El resultado del motor. */
+static EngineResult corre_artefacto( const char *path, const char *caso, const char *base, const char **av,
+                                     const char *que )
+{
+    char         raiz[PR_RUTA];
+    gchar       *dir = g_path_get_dirname( base ), *out = g_strdup_printf( "%s.out", base ), *obj;
+    EngineResult r;
+
+    g_mkdir_with_parents( dir, 0700 );
+    g_remove( out );
+    engine_set_finder( hermano );
+    raiz_de( path, raiz, sizeof raiz );
+    obj = g_strdup_printf( "%s/%s", caso, que );
+    coste_contexto( raiz, "atsw-cli", c_por ? c_por : "analista", obj, que );
+    r = engine_run_v( dir, "drvarma", av );
+    coste_contexto_limpia();
+    g_free( dir ); g_free( out ); g_free( obj );
+    return r;
+}
+
+typedef struct { int ok, cero, debajo, npar, nobs, df_sc; double logl, lr_sc, p_sc; } FilaV;
+
+static int lee_fila_v( const char *out, FilaV *f )
+{
+    VarmaOut *v = g_new0( VarmaOut, 1 );
+    int ok = ov_parse_file( out, v ) == 0 && v->tiene_logl && !v->fallo;
+    if ( ok )
+        {
+        f->ok = 1; f->logl = v->logl; f->npar = v->npar; f->nobs = v->nobs;
+        if ( v->tiene_lr && v->lr_sin_cruzados ) { f->lr_sc = v->lr; f->df_sc = v->lr_df; f->p_sc = v->lr_p; }
+        else f->df_sc = 0;
+        }
+    g_free( v );
+    return ok;
+}
+
+/* caso-ordenes P CASO [--pmax 3]: N3 de sima por la ruta V (lag_order): el
+   VAR(1..pmax) por la V, cada uno por MV exacta, con la LR de cada paso
+   contra el anterior, AIC, BIC y la LR del motor contra el mismo sin
+   cruzados. La tabla empieza en VAR(1); la diagonal (la puerta) se cita
+   aparte (docs/ESTUDIO-ruta-v.md, decision 3). Un VAR por debajo del que
+   anida se repite desde cero y se queda el mejor. Son artefactos del caso,
+   <C>_ordenv<p>, los mismos que lee sim_gui.                            */
+static int caso_ordenes( const char *path, const char *caso )
+{
+    char          why[1024], base[PR_RUTA], buf[4096], nom[32];
+    Proyecto     *p = abre( path, why, sizeof why );
+    Sistema      *sis;
+    FilaV         fila[13];
+    const char   *av[SIS_MAX_SER + 32];
+    GString      *t, *h;
+    double        maic = HUGE_VAL, mbic = HUGE_VAL, ll_d = 0, aic_d = 0, bic_d = 0;
+    int           pmax = k_pmax, q, k, ult = 1, p_aic = 0, p_bic = 0, hecho = 0, k_d = 0;
+
+    if ( !p ) return falla( "%s", why );
+    if ( pmax < 1 || pmax > 12 ) { g_free( p ); return falla( "--pmax: de 1 a 12." ); }
+    sis = g_new0( Sistema, 1 );
+    if ( sis_con_puerta( p, caso, sis, why, sizeof why ) != 0 ) { g_free( sis ); g_free( p ); return falla( "%s", why ); }
+    memset( fila, 0, sizeof fila );
+    for ( q = 1; q <= pmax; q++ )
+        {
+        int intento;
+        for ( intento = 0; intento < 2; intento++ )
+            {
+            SisModelo mo;
+            FilaV     f = { 0 };
+            EngineResult r;
+            gchar *out;
+
+            sis_modelo_orden_v( &mo, sis->n, q );
+            if ( intento ) mo.arranque = SIS_ARRANQUE_CERO;
+            g_snprintf( nom, sizeof nom, "ordenv%d%s", q, intento ? "z" : "" );
+            pr_corrida_ruta( p, caso, nom, NULL, base, sizeof base );
+            k = sis_orden_modelo( sis, &mo, base, buf, sizeof buf, av, G_N_ELEMENTS( av ) - 1 );
+            if ( k < 0 ) break;
+            av[k] = NULL;
+            r = corre_artefacto( path, caso, base, av, nom );
+            engine_result_clear( &r );
+            out = g_strdup_printf( "%s.out", base );
+            if ( lee_fila_v( out, &f ) && ( !fila[q].ok || f.logl > fila[q].logl + 1e-6 ) )
+                { f.cero = intento; fila[q] = f; }
+            g_free( out );
+            /* por debajo del VAR(q-1) que anida: otra vez, desde cero */
+            if ( !( fila[q].ok && q > 1 && fila[q - 1].ok && fila[q].logl < fila[q - 1].logl - 1e-6 ) ) break;
+            }
+        if ( !fila[q].ok ) break;
+        fila[q].debajo = q > 1 && fila[q - 1].ok && fila[q].logl < fila[q - 1].logl - 1e-6;
+        hecho = q;
+        }
+    if ( hecho == 0 ) { g_free( sis ); g_free( p ); return falla( "El VAR(1) por la ruta V no se pudo estimar." ); }
+    for ( q = 1; q <= hecho; q++ )
+        {
+        double aic = -2 * fila[q].logl + 2 * fila[q].npar, bic = -2 * fila[q].logl + fila[q].npar * log( fila[q].nobs );
+        if ( aic < maic ) { maic = aic; p_aic = q; }
+        if ( bic < mbic ) { mbic = bic; p_bic = q; }
+        if ( q > 1 )
+            {
+            double lr = 2 * ( fila[q].logl - fila[q - 1].logl );
+            int df = fila[q].npar - fila[q - 1].npar;
+            if ( df > 0 && sis_chi2_p( lr > 0 ? lr : 0, df ) < 0.05 ) ult = q;
+            }
+        }
+    {
+    VarmaOut *g = g_new0( VarmaOut, 1 );
+    char pu[PR_RUTA];
+    pr_corrida_ruta( p, caso, "puerta", ".out", pu, sizeof pu );
+    if ( ov_parse_file( pu, g ) == 0 && g->tiene_logl )
+        { ll_d = g->logl; k_d = g->npar; aic_d = -2 * ll_d + 2 * k_d; bic_d = -2 * ll_d + k_d * log( fila[1].nobs ); }
+    g_free( g );
+    }
+    h = g_string_new( "" );
+    for ( q = 2; q <= ult; q++ )
+        {
+        double lr = 2 * ( fila[q].logl - fila[q - 1].logl );
+        if ( sis_chi2_p( lr > 0 ? lr : 0, fila[q].npar - fila[q - 1].npar ) >= 0.05 )
+            g_string_append_printf( h, "%s%d", h->len ? ", " : "", q );
+        }
+    t = g_string_new( "" );
+    if ( json )
+        {
+        g_string_append( t, "{\"ok\": true, " );
+        js_par( t, "caso", caso ); g_string_append( t, ", \"ruta\": \"V\", \"filas\": [" );
+        for ( q = 1; q <= hecho; q++ )
+            {
+            g_string_append_printf( t, "%s{\"p\": %d, ", q > 1 ? ", " : "", q );
+            js_num( t, "logl", fila[q].logl );
+            g_string_append_printf( t, ", \"k\": %d, \"nobs\": %d, ", fila[q].npar, fila[q].nobs );
+            if ( q > 1 )
+                {
+                double lr = 2 * ( fila[q].logl - fila[q - 1].logl );
+                int df = fila[q].npar - fila[q - 1].npar;
+                js_num( t, "lr", lr ); g_string_append_printf( t, ", \"df\": %d, ", df );
+                js_num( t, "p_valor", sis_chi2_p( lr > 0 ? lr : 0, df ) ); g_string_append( t, ", " );
+                }
+            js_num( t, "aic", -2 * fila[q].logl + 2 * fila[q].npar ); g_string_append( t, ", " );
+            js_num( t, "bic", -2 * fila[q].logl + fila[q].npar * log( fila[q].nobs ) ); g_string_append( t, ", " );
+            if ( fila[q].df_sc )
+                { js_num( t, "lr_sin_cruzados", fila[q].lr_sc );
+                  g_string_append_printf( t, ", \"df_sin_cruzados\": %d, ", fila[q].df_sc );
+                  js_num( t, "p_sin_cruzados", fila[q].p_sc ); g_string_append( t, ", " ); }
+            g_string_append_printf( t, "\"desde_cero\": %s, \"debajo\": %s}", fila[q].cero ? "true" : "false",
+                                    fila[q].debajo ? "true" : "false" );
+            }
+        g_string_append( t, "], " );
+        if ( k_d )
+            { g_string_append( t, "\"diagonal\": {" ); js_num( t, "logl", ll_d );
+              g_string_append_printf( t, ", \"k\": %d, ", k_d ); js_num( t, "aic", aic_d ); g_string_append( t, ", " );
+              js_num( t, "bic", bic_d ); g_string_append( t, "}, " ); }
+        g_string_append_printf( t, "\"p_lr\": %d, \"p_aic\": %d, \"p_bic\": %d, ", ult, p_aic, p_bic );
+        js_par( t, "huecos", h->str ); g_string_append( t, "}\n" );
+        }
+    else
+        {
+        g_string_append_printf( t, "%s: el orden del VAR por la ruta V (Tiao y Box), por MV exacta; cada paso contra el anterior\n\n", caso );
+        g_string_append( t, "   p        logL    k         LR   gl  p-valor        AIC        BIC   sin cruzados: LR   gl  p-valor\n" );
+        if ( k_d )
+            g_string_append_printf( t, "  uni %10.2f %4d %25s %10.2f %10.2f   (la diagonal: la puerta)\n", ll_d, k_d, "",
+                                    aic_d, bic_d );
+        for ( q = 1; q <= hecho; q++ )
+            {
+            g_string_append_printf( t, "  %2d  %10.2f %4d", q, fila[q].logl, fila[q].npar );
+            if ( q > 1 )
+                {
+                double lr = 2 * ( fila[q].logl - fila[q - 1].logl );
+                int df = fila[q].npar - fila[q - 1].npar;
+                g_string_append_printf( t, " %10.2f %4d %8.4f", lr, df, sis_chi2_p( lr > 0 ? lr : 0, df ) );
+                }
+            else g_string_append_printf( t, " %24s", "" );
+            g_string_append_printf( t, " %10.2f %10.2f", -2 * fila[q].logl + 2 * fila[q].npar,
+                                    -2 * fila[q].logl + fila[q].npar * log( fila[q].nobs ) );
+            if ( fila[q].df_sc ) g_string_append_printf( t, " %18.2f %4d %8.4f", fila[q].lr_sc, fila[q].df_sc, fila[q].p_sc );
+            if ( fila[q].cero || fila[q].debajo )
+                g_string_append_printf( t, "  %s%s", fila[q].cero ? "desde cero" : "",
+                                        fila[q].debajo ? ( fila[q].cero ? ", por debajo del anterior" : "por debajo del anterior" ) : "" );
+            g_string_append_c( t, '\n' );
+            }
+        g_string_append_printf( t, "\nPor la LR, el último paso significativo lleva a VAR(%d)%s%s%s. El AIC es mínimo en "
+                                "VAR(%d), el BIC en VAR(%d).", ult, h->len ? " (no significativos por el camino: " : "",
+                                h->str, h->len ? ")" : "", p_aic, p_bic );
+        if ( ult == hecho && hecho > 1 && hecho == pmax )
+            g_string_append_printf( t, " El último paso contrastado es significativo: puede hacer falta VAR(%d) "
+                                    "(--pmax %d).", pmax + 1, pmax + 1 );
+        if ( k_d && bic_d <= mbic )
+            g_string_append( t, " Por el BIC, los univariantes en diagonal ganan a todos los VAR de la tabla." );
+        if ( hecho < pmax ) g_string_append_printf( t, " El VAR(%d) no se pudo estimar.", hecho + 1 );
+        g_string_append( t, "\nLa tabla empieza en VAR(1): el VAR(0) de la ruta V no es la diagonal univariante. "
+                            "Para estimar uno: caso-estima --ruta V --p N --q 0.\n" );
+        }
+    fputs( t->str, stdout );
+    g_string_free( t, TRUE ); g_string_free( h, TRUE ); g_free( sis ); g_free( p );
+    return 0;
+}
+
+/* caso-indices P CASO [--nmax 3] [--criterio SC|HQ]: sima identify_echelon.
+   drvarma -echelon search (Lutkepohl y Poskitt, etapas I y II): la tabla de
+   candidatos y la eleccion por SC o HQ. Un artefacto del caso, <C>_indices,
+   el mismo que lee sim_gui. No estima: el modelo, luego, con --echelon.  */
+static int caso_indices( const char *path, const char *caso )
+{
+    char          why[1024], base[PR_RUTA], buf[1024];
+    Proyecto     *p = abre( path, why, sizeof why );
+    Sistema      *sis;
+    VarmaOut     *o;
+    const char   *av[SIS_MAX_SER + 16];
+    EngineResult  r;
+    GString      *t;
+    gchar        *out;
+    int           k, i;
+
+    if ( !p ) return falla( "%s", why );
+    if ( k_nmax < 1 || k_nmax > 6 ) { g_free( p ); return falla( "--nmax: de 1 a 6." ); }
+    if ( k_criterio && strcmp( k_criterio, "SC" ) && strcmp( k_criterio, "HQ" ) )
+        { g_free( p ); return falla( "--criterio %s: SC (Schwarz, el de omisión) o HQ (Hannan y Quinn).", k_criterio ); }
+    sis = g_new0( Sistema, 1 );
+    if ( sis_con_puerta( p, caso, sis, why, sizeof why ) != 0 ) { g_free( sis ); g_free( p ); return falla( "%s", why ); }
+    pr_corrida_ruta( p, caso, "indices", NULL, base, sizeof base );
+    k = sis_orden_busqueda( sis, k_nmax, k_criterio, base, buf, sizeof buf, av, G_N_ELEMENTS( av ) - 1 );
+    if ( k < 0 ) { g_free( sis ); g_free( p ); return falla( "La orden no cabe." ); }
+    av[k] = NULL;
+    r = corre_artefacto( path, caso, base, av, "indices" );
+    out = g_strdup_printf( "%s.out", base );
+    o = g_new0( VarmaOut, 1 );
+    if ( ov_parse_file( out, o ) != 0 || !o->busqueda || !o->ncand )
+        {
+        gchar *m = g_strdup( r.message );
+        engine_result_clear( &r ); g_free( o ); g_free( out ); g_free( sis ); g_free( p );
+        falla( "%s La búsqueda de índices no dejó su tabla.", m ); g_free( m );
+        return 1;
+        }
+    engine_result_clear( &r );
+    t = g_string_new( "" );
+    if ( json )
+        {
+        g_string_append( t, "{\"ok\": true, " );
+        js_par( t, "caso", caso ); g_string_append( t, ", " );
+        js_par( t, "elegido", o->elegido ); g_string_append( t, ", " );
+        js_par( t, "criterio", o->criterio_busqueda ); g_string_append( t, ", " );
+        js_par( t, "otro", o->otro ); g_string_append( t, ", " );
+        js_par( t, "otro_criterio", o->otro_criterio ); g_string_append( t, ", " );
+        g_string_append_printf( t, "\"var_largo\": %d, \"nobs\": %d, \"candidatos\": [", o->busqueda_var, o->busqueda_obs );
+        for ( i = 0; i < o->ncand; i++ )
+            {
+            g_string_append( t, i ? ", {" : "{" );
+            js_par( t, "indices", o->cand[i].indices );
+            g_string_append_printf( t, ", \"dim\": %d, ", o->cand[i].dim );
+            js_num( t, "logdet", o->cand[i].logdet ); g_string_append( t, ", " );
+            js_num( t, "hq", o->cand[i].hq ); g_string_append( t, ", " );
+            js_num( t, "sc", o->cand[i].sc ); g_string_append( t, "}" );
+            }
+        g_string_append( t, "], " );
+        js_par( t, "out", out ); g_string_append( t, "}\n" );
+        }
+    else
+        {
+        g_string_append_printf( t, "%s: los índices de Kronecker de la forma echelon (Lütkepohl y Poskitt), en el orden "
+                                "del caso\n\n", caso );
+        g_string_append( t, "  índices      dim      log|S|          HQ          SC\n" );
+        for ( i = 0; i < o->ncand; i++ )
+            g_string_append_printf( t, "  %-10s %5d %11.4f %11.4f %11.4f%s\n", o->cand[i].indices, o->cand[i].dim,
+                                    o->cand[i].logdet, o->cand[i].hq, o->cand[i].sc,
+                                    !strcmp( o->cand[i].indices, o->elegido ) ? "  <-" : "" );
+        g_string_append_printf( t, "\nElegidos por %s: %s (por %s: %s). Etapa I, un VAR(%d) largo; etapa II, %d "
+                                "observaciones para todos. Es una identificación por mínimos cuadrados: el modelo se "
+                                "estima luego por MV exacta, con caso-estima --echelon %s. El orden de las series es "
+                                "parte de la forma echelon.\n", o->criterio_busqueda, o->elegido, o->otro_criterio,
+                                o->otro, o->busqueda_var, o->busqueda_obs, o->elegido );
+        g_string_append_printf( t, "  %s\n", out );
+        }
+    fputs( t->str, stdout );
+    g_string_free( t, TRUE ); g_free( o ); g_free( out ); g_free( sis ); g_free( p );
+    return 0;
+}
+
+/* ------------------------------------------------------------------------ */
 /* SIM: simplificar y «¿es una red?» (N4s y N4t de sima; sim_gui,            */
 /* estructura.c), sobre un VARMA estimado                                   */
 /* ------------------------------------------------------------------------ */
 
-/* Un coeficiente cruzado: «AR1[A<-B]» o «MA2[A<-B]». */
-static int es_cruzado( const char *nom )
+/* Lo que simplificar puede poner a cero (sim_gui, estructura.c): un
+   cruzado con retardo, «AR1[A<-B]» o «MA2[A<-B]» (el contemporaneo AR0 de
+   la forma echelon, no); y en la V y en la forma echelon tambien lo propio,
+   «phi_A[B^2]» o «theta_A[B^1]» (como sima). Los estacionales, nunca.    */
+static int simplificable( const char *nom, int ruta, int *propio )
 {
-    char k[3];
+    char k[3], x[64];
     int  l;
 
-    return sscanf( nom, "%2[ARM]%d[", k, &l ) == 2 && strstr( nom, "<-" ) &&
-           ( !strcmp( k, "AR" ) || !strcmp( k, "MA" ) );
+    *propio = 0;
+    if ( sscanf( nom, "%2[ARM]%d[", k, &l ) == 2 && strstr( nom, "<-" ) &&
+         ( !strcmp( k, "AR" ) || !strcmp( k, "MA" ) ) )
+        return l >= 1;
+    if ( ruta == SIS_RUTA_U ) return 0;
+    if ( ( sscanf( nom, "phi_%63[^[][B^%d]", x, &l ) == 2 || sscanf( nom, "theta_%63[^[][B^%d]", x, &l ) == 2 ) &&
+         l >= 1 )
+        return *propio = 1;
+    return 0;
 }
 
 /* El VARMA de una corrida: su .out leido y su modelo (p, q, Sigma, enlaces y
@@ -3113,13 +3515,14 @@ static int varma_de_corrida( Proyecto *p, const char *caso, const char *corrida,
 }
 
 /* caso-simplifica P CASO cNN [--t 1]: Tiao y Box (1981, §4). Los cruzados
-   con |t| < t a cero, ademas de los que ya estaban, y una estimacion nueva,
+   (y en la ruta V y en la forma echelon, tambien lo propio) con |t| < t a cero, ademas de los que ya estaban, y una estimacion nueva,
    hija de cNN, contrastada contra ella por LR. Varias rondas son normales.
    Un ajuste parado en la pared MA no se simplifica: sus t no son de un
    optimo.                                                               */
 static int caso_simplifica( const char *path, const char *caso, const char *corrida )
 {
     char          why[1024], out[PR_RUTA], razon_s[512];
+    static char   ind_s[128];
     Proyecto     *p = abre( path, why, sizeof why );
     const PrCaso *c;
     Sistema      *sis;
@@ -3127,7 +3530,7 @@ static int caso_simplifica( const char *path, const char *caso, const char *corr
     VarmaOut     *v;
     GString      *z;
     gchar       **en = NULL;
-    int           i, n = 0, rc;
+    int           i, n = 0, npr = 0, rc;
 
     if ( !p ) return falla( "%s", why );
     if ( !( c = caso_sis( p, caso, why, sizeof why ) ) ) { g_free( p ); return falla( "%s", why ); }
@@ -3139,28 +3542,33 @@ static int caso_simplifica( const char *path, const char *caso, const char *corr
         { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
           return falla( "%s/%s se paró en la pared de invertibilidad MA: sus t no son de un óptimo. Antes, otro "
                         "modelo.", caso, corrida ); }
-    /* caso-estima aun no pide la ruta V ni la forma echelon: la hija saldria
-       por la U, y no seria la simplificacion de cNN. Hasta entonces, sim_gui. */
-    if ( mo->ruta != SIS_RUTA_U )
-        { g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
-          return falla( "%s/%s va por la %s, y atsw-cli todavía no estima por ella: simplifícalo en sim_gui.",
-                        caso, corrida, mo->ruta == SIS_RUTA_E ? "forma echelon" : "ruta V" ); }
     z = g_string_new( mo->zero );
     for ( i = 0; i < v->npar; i++ )
         {
         const OvParam *x = &v->par[i];
-        if ( !es_cruzado( x->nombre ) || !x->tiene_se || x->se <= 0 || fabs( x->t ) >= k_t ) continue;
+        int pr;
+        if ( !simplificable( x->nombre, mo->ruta, &pr ) || !x->tiene_se || x->se <= 0 || fabs( x->t ) >= k_t ) continue;
         g_string_append_printf( z, "%s%s", z->len ? "," : "", x->nombre );
-        n++;
+        n++; npr += pr;
         }
     if ( n == 0 )
-        { g_string_free( z, TRUE ); g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
-          return falla( "Ningún coeficiente cruzado de %s/%s tiene |t| < %g: no hay qué simplificar.", caso, corrida, k_t ); }
+        {
+        const char *cuales = mo->ruta == SIS_RUTA_U ? "cruzado " : "cruzado ni propio ";
+        g_string_free( z, TRUE ); g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
+        return falla( "Ningún coeficiente %sde %s/%s tiene |t| < %g: no hay qué simplificar.", cuales, caso, corrida, k_t );
+        }
     /* A caso_estima_sis, como si lo pidiera la linea de ordenes: el modelo de
-       la corrida, sus ceros y los nuevos, hijo de ella, y la LR contra ella */
+       la corrida (con su ruta, sus indices y su arranque), sus ceros y los
+       nuevos, hijo de ella, y la LR contra ella                          */
     k_p = mo->p; k_q = mo->q; k_diagcov = mo->diagcov;
+    k_ruta = mo->ruta == SIS_RUTA_V ? "V" : NULL;
+    k_echelon = NULL;
+    if ( mo->ruta == SIS_RUTA_E )
+        { sis_indices_texto( mo, sis->n, ind_s, sizeof ind_s ); k_echelon = ind_s; }
+    k_arranque = mo->arranque == SIS_ARRANQUE_CERO ? "cero" : mo->arranque == SIS_ARRANQUE_OLS ? "ols"
+               : mo->arranque == SIS_ARRANQUE_ECHELON ? "echelon" : NULL;
     k_nenlace = 0;
-    if ( v->enlaces[0] )
+    if ( v->enlaces[0] && mo->ruta != SIS_RUTA_E )
         {
         en = g_strsplit( v->enlaces, ",", -1 );
         for ( i = 0; en[i] && k_nenlace < NET_MAX_LINK; i++ ) { g_strstrip( en[i] ); k_enlace[k_nenlace++] = en[i]; }
@@ -3171,8 +3579,9 @@ static int caso_simplifica( const char *path, const char *caso, const char *corr
     for ( i = 0; zz[i] && k_ncero < K_MAX_RESTR; i++ ) { g_strstrip( zz[i] ); if ( zz[i][0] ) k_cero[k_ncero++] = zz[i]; }
     k_desde = corrida;
     k_contra_ll = v->logl; k_contra_k = v->npar; k_contra_id = corrida;
-    g_snprintf( razon_s, sizeof razon_s, "Simplificación (Tiao y Box): %d coeficiente%s cruzado%s de %s con |t| < %g a "
-                "cero.%s%s", n, n == 1 ? "" : "s", n == 1 ? "" : "s", corrida, k_t, razon ? " " : "", razon ? razon : "" );
+    g_snprintf( razon_s, sizeof razon_s, "Simplificación (Tiao y Box): %d coeficiente%s (%d cruzado%s, %d propio%s) de "
+                "%s con |t| < %g a cero.%s%s", n, n == 1 ? "" : "s", n - npr, n - npr == 1 ? "" : "s", npr,
+                npr == 1 ? "" : "s", corrida, k_t, razon ? " " : "", razon ? razon : "" );
     razon = razon_s;
     g_string_free( z, TRUE ); g_free( v ); g_free( mo ); g_free( sis ); g_free( p );
     rc = caso_estima_sis( path, caso );
@@ -3899,13 +4308,18 @@ static void uso( FILE *f )
            "              [--prever H [--evaluar W]] [--restriccion \"NOMBRE = VALOR\"]...   drtran sobre el caso\n"
            "  caso-puerta P CASO                    SIM: la puerta del sistema diagonal y las CCF\n"
            "  caso-estima P CASO --p N --q N [--diagcov] [--enlace A<-B]... [--cero \"AR1[A<-B]\"]... [--desde cNN]\n"
-           "                                        SIM: un VARMA con drvarma, tras la puerta\n"
+           "              [--ruta U|V] [--arranque motor|cero|ols]  SIM: un VARMA con drvarma, tras la puerta\n"
+           "  caso-estima P CASO --echelon 1,0 [--diagcov] [--cero ...] [--arranque motor|cero|ols|echelon]\n"
+           "                                        SIM: la forma echelon (por la ruta V), con sus índices\n"
+           "  caso-ordenes P CASO [--pmax 3]        SIM: VAR(1..pmax) por la ruta V, por MV exacta, y su LR\n"
+           "  caso-indices P CASO [--nmax 3] [--criterio SC|HQ]   SIM: los índices de la forma echelon\n"
            "  caso-estima P CASO --r R --p N --q N [--normaliza \"A,B\"] [--caso-det C] [--desde cNN]\n"
            "                                        SIM: un VEC con drvec, tras la puerta\n"
            "  caso-rango P CASO [--p N --q N --caso-det C] [--bootstrap B --aparte] [--rehacer] | --estado\n"
            "                                        SIM: el rango de cointegración (drvec -lrtest)\n"
            "  caso-exogeneidad P CASO cNN           SIM: la exogeneidad débil de cada serie en el VEC cNN\n"
-           "  caso-simplifica P CASO cNN [--t 1]    SIM: los cruzados con |t| < 1 a cero, un hijo, y la LR\n"
+           "  caso-simplifica P CASO cNN [--t 1]    SIM: los cruzados (y en la V y en echelon, lo propio)\n"
+           "                                        con |t| < 1 a cero, un hijo, y la LR\n"
            "  caso-estructura P CASO cNN [--pasar-mt]   SIM: cada par a cero y cada orden triangular, por LR\n"
            "  dictamen P SERIE MODELO               la diagnosis del .out\n"
            "  ecuacion P SERIE MODELO               el modelo estimado: el bloque del .out, con sus t\n"
@@ -3967,6 +4381,12 @@ int main( int argc, char **argv )
         else if ( !strcmp( argv[i], "--estado" ) ) k_estado = TRUE;
         else if ( !strcmp( argv[i], "--t" ) && i + 1 < argc ) k_t = g_ascii_strtod( argv[++i], NULL );
         else if ( !strcmp( argv[i], "--pasar-mt" ) ) k_pasar_mt = TRUE;
+        else if ( !strcmp( argv[i], "--ruta" ) && i + 1 < argc ) k_ruta = argv[++i];
+        else if ( !strcmp( argv[i], "--echelon" ) && i + 1 < argc ) k_echelon = argv[++i];
+        else if ( !strcmp( argv[i], "--arranque" ) && i + 1 < argc ) k_arranque = argv[++i];
+        else if ( !strcmp( argv[i], "--pmax" ) && i + 1 < argc ) k_pmax = atoi( argv[++i] );
+        else if ( !strcmp( argv[i], "--nmax" ) && i + 1 < argc ) k_nmax = atoi( argv[++i] );
+        else if ( !strcmp( argv[i], "--criterio" ) && i + 1 < argc ) k_criterio = argv[++i];
         else if ( !strcmp( argv[i], "--cero" ) && i + 1 < argc )
             { if ( k_ncero < K_MAX_RESTR ) k_cero[k_ncero++] = argv[++i]; else i++; }
         else if ( !strcmp( argv[i], "--restriccion" ) && i + 1 < argc )
@@ -4048,6 +4468,8 @@ int main( int argc, char **argv )
     if ( ES( 0, "prever" ) && npos == 4 ) return prever( pos[1], pos[2], pos[3] );
     if ( ES( 0, "caso-estima" ) && npos == 3 ) return caso_estima( pos[1], pos[2] );
     if ( ES( 0, "caso-puerta" ) && npos == 3 ) return caso_puerta( pos[1], pos[2] );
+    if ( ES( 0, "caso-ordenes" ) && npos == 3 ) return caso_ordenes( pos[1], pos[2] );
+    if ( ES( 0, "caso-indices" ) && npos == 3 ) return caso_indices( pos[1], pos[2] );
     if ( ES( 0, "caso-rango" ) && npos == 3 ) return caso_rango( pos[1], pos[2] );
     if ( ES( 0, "caso-simplifica" ) && npos == 4 ) return caso_simplifica( pos[1], pos[2], pos[3] );
     if ( ES( 0, "caso-estructura" ) && npos == 4 ) return caso_estructura( pos[1], pos[2], pos[3] );

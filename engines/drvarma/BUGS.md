@@ -838,3 +838,38 @@ perturbación de los datos de 1e-13 (medido en el porte).
 **Queda aparte:** la decisión `auto` (qué serie se ajusta). El C usa la F de
 MCO; el porte, la F HAC de art (art BUG-0206). En los casos del banco
 deciden igual. Llevar la HAC al C es otro cambio.
+
+## BUG-0011 — por la ruta V, un cero propio puede dejar no estacionario el arranque de lo propio, y la escalera se para en el sistema diagonal (ARREGLADO)
+
+**Encontrado:** 2026-12-03, al preparar el ejemplo `tiao_box` (el horno de
+gas) para el vídeo «SIM 2»: simplificar el VAR(6) por la ruta V en
+atsw-cli. El porte hace lo mismo (`the diagonal system failed (ifault 3)`).
+**Dónde:** `src/escalera.c`, `v_sustituye` ([3b]) y el error de [4].
+
+### Síntoma
+
+Por la ruta V, lo propio arranca en los polinomios regulares del
+univariante si caben en p (en q), y los ceros propios (`-zero
+"phi_A[B^k]"`) se aplican a ese arranque. Lo que queda puede no ser
+estacionario. El CO2 del horno tiene un AR(5) en niveles; sin su término
+B^5, 1 − 2.117 + 1.325 + 0.125 − 0.400 = −0.066 < 0 en B = 1. El sistema
+diagonal de [4] no se puede evaluar en ese punto y la escalera sale con
+«ERROR: diagonal system failed: AR nonstationary», y solo en pantalla: el
+`.out` acaba tras el bloque de la ruta V y no dice nada. atsw-cli dio de
+alta la corrida como si hubiera estimado.
+
+`bugs/BUG-0011-repro/repro.py`: `GAS.pre CO2.pre 6 0 -route v -zero
+"phi_CO2[B^5]"`, con los `.pre` del ejemplo (hechos en art).
+
+### Arreglo (2026-12-03)
+
+Si, con sus ceros, el AR propio que arranca del univariante no es
+estacionario (o el MA no es invertible), lo propio arranca en cero, como
+cuando el univariante no cabe en p. El bloque de la ruta V lo dice en una
+nota por serie. Además, el error de [4] va también al `.out`.
+
+**Validación.** El repro sale con 0 (logL −2638.928626). La batería de la
+escalera (10i'') comprueba ese caso, la simplificación de los nueve ceros
+del VAR(6) del horno (logL −2641.868329: LR 6.21 con 9 gl contra el VAR(6),
+la de sima) y que sin ceros propios nada cambia. El porte, igual, con su
+BUG y la homologación al día.

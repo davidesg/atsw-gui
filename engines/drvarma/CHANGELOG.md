@@ -9,6 +9,15 @@ Versions up to 0.4 were maintained as directory snapshots (`drvarma_v.01` …
 
 ## [5.0.0] — unreleased
 
+### Fixed — BUG-0011: an own zero on route V no longer stops the ladder
+
+On route V the own part starts at the univariate's regular polynomials, and
+the own zeros (`-zero "phi_A[B^k]"`) were applied to that start. What was
+left could be non-stationary (the gas furnace's CO2, an AR(5), without its
+B^5), and the ladder stopped at the diagonal system, on the screen only. Now
+such an own part starts at zero, with a note in the route V block, and the
+diagonal system's error also goes to the `.out`.
+
 ### Added — `-matrices`: the identification by matrices
 
 After the gate, the tables of Jenkins and Alavi (1981, §3.3) and of Tiao and

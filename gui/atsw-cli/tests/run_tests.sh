@@ -562,6 +562,17 @@ if [ -x "$DRV" ]; then
          '[ "$(printf "%s\n" "$J" | campo "(len(d[\"candidatos\"]), d[\"elegido\"], d[\"criterio\"])")" = "(16, '"'"'3,1'"'"', '"'"'SC'"'"')" ]'
     mira "caso-indices --criterio AIC: estado 1" \
          '"$CLI" caso-indices "$YS" C1 --criterio AIC 2>&1 | grep -q "SC (Schwarz"'
+    J=$("$CLI" --json caso-matrices "$YS" C1)
+    mira "caso-matrices: 6 retardos, 61 observaciones; M(1) = 66.5861 y por M(l), l = 1" \
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"retardos\"], d[\"nobs\"], round(d[\"retardo\"][0][\"M\"], 4), d[\"p_ml\"])")" = "(6, 61, 66.5861, 1)" ]'
+    mira "caso-matrices: los símbolos de R_1, S_1 y Phi_1, por filas" \
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"series\"], d[\"retardo\"][0][\"R\"], d[\"retardo\"][0][\"S\"], d[\"retardo\"][0][\"Phi\"])")" = "(['"'"'MUSKRAT'"'"', '"'"'MINK'"'"'], ['"'"'.-'"'"', '"'"'.+'"'"'], ['"'"'.-'"'"', '"'"'++'"'"'], ['"'"'.-'"'"', '"'"'++'"'"'])" ]'
+    mira "caso-matrices: un artefacto del caso, el mismo que lee sim_gui" \
+         '[ -f "$PS/_casos/C1/work/C1_matrices.out" ]'
+    mira "caso-matrices en texto: la tabla de Tiao y Box y su lectura" \
+         '"$CLI" caso-matrices "$YS" C1 | grep -q "el último l significativo es 1"'
+    mira "caso-matrices --retardos 30: estado 1, y dice el rango" \
+         '"$CLI" caso-matrices "$YS" C1 --retardos 30 2>&1 | grep -q "de 1 a 24"'
     J=$("$CLI" --json caso-estima "$YS" C1 --ruta V --p 2 --q 0 --razon "el VAR(2) por la V")
     mira "caso-estima --ruta V: c05, logL -568.855547 y la LR contra el mismo sin cruzados" \
          '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"ruta\"], abs(d[\"logl\"] + 568.855547) < 1e-4, d[\"lr_frente\"])")" = "('"'"'c05'"'"', '"'"'V'"'"', True, '"'"'sin_cruzados'"'"')" ]'

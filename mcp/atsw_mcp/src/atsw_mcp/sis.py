@@ -87,6 +87,11 @@ N2v LA RUTA V (Tiao y Box: el vector primero) es otra lectura de los MISMOS
    lag_order(case, pmax): VAR(1..pmax) por la V, por MV exacta, la LR de cada
    paso, AIC y BIC; la diagonal univariante, aparte (no es el VAR(0) de la
    V). Se lee de arriba abajo y se para donde ningún paso es significativo.
+   identify_matrices(case, lags): antes, o a la vez, las matrices de Tiao y
+   Box por mínimos cuadrados sobre las estacionarias de la puerta: los
+   símbolos + - . de R_k (un corte tras q sugiere un MA(q)), S_k (tras p,
+   un AR(p)) y Φ_k, y M(l) con su p. Es una guía: el orden lo contrasta
+   lag_order por MV exacta.
    identify_echelon(case, max_index, criterion): con MA, los índices de
    Kronecker de la FORMA ECHELON (Lütkepohl y Poskitt), por SC o HQ. El
    orden de las series es parte de la forma. Es mínimos cuadrados: el modelo
@@ -213,6 +218,25 @@ def crea():
                 raise cli.NoSePuede("pmax: de 1 a 12")
             return cli.atsw_cli("caso-ordenes", cli.comprueba_id("el caso", case), "--pmax", str(int(pmax)),
                                 "--por", "asistente")
+        return _hazlo(f)
+
+    @app.tool()
+    def identify_matrices(case: str, lags: int = 0) -> str:
+        """N2v, las matrices de Tiao y Box (y de Jenkins y Alavi) con drvarma -matrices,
+        por mínimos cuadrados sobre las estacionarias de la puerta: por cada retardo k,
+        los símbolos (+ y - fuera de dos errores estándar, . dentro) de las
+        correlaciones R_k, las parciales S_k y los coeficientes Φ_k de la
+        autorregresión por pasos, con M(k) y su p. Un corte de S_k tras p sugiere un
+        AR(p); uno de R_k tras q, un MA(q). lags: 0 es el del motor, max(6, la
+        frecuencia). No estima: el orden se contrasta luego con lag_order. Tras la
+        puerta."""
+        def f():
+            if not 0 <= int(lags) <= 24:
+                raise cli.NoSePuede("lags: de 1 a 24 (0, el del motor)")
+            a = ["caso-matrices", cli.comprueba_id("el caso", case), "--por", "asistente"]
+            if int(lags):
+                a += ["--retardos", str(int(lags))]
+            return cli.atsw_cli(*a)
         return _hazlo(f)
 
     @app.tool()

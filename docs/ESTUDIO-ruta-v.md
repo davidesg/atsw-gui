@@ -248,6 +248,9 @@ No cambian. La vara es la diagonal de la ruta U, reestimada en la ventana
   atsw-sis la ruta va por corrida (`route=`), no por sesión como en sima:
   es la decisión 1. El factor de fila se contrasta solo cuando alguna serie
   lo lleva.
+  Tras la fase 3b, `caso-matrices` (`identify_matrices` en atsw-sis): las
+  matrices de Tiao y Box del motor (`-matrices`), en el mismo artefacto
+  `<C>_matrices` que lee sim_gui; en JSON, los símbolos por filas.
 
 ### 4.8 Lo que se deja fuera
 

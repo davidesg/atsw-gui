@@ -242,6 +242,12 @@ No cambian. La vara es la diagonal de la ruta U, reestimada en la ventana
   los nombres de sima (memoria «MCP con nombres de Python»).
 - **Pruebas:** la sección SIM de `gui/atsw-cli/tests/run_tests.sh` y
   `mcp/atsw_mcp/tests/sis.py`.
+- **Hecho así (fase 4):** además, `caso-ordenes` (la tabla de órdenes de la
+  fase 3a, `lag_order` en atsw-sis). Las corridas de `caso-ordenes` y
+  `caso-indices` son los mismos artefactos del caso que lee sim_gui. En
+  atsw-sis la ruta va por corrida (`route=`), no por sesión como en sima:
+  es la decisión 1. El factor de fila se contrasta solo cuando alguna serie
+  lo lleva.
 
 ### 4.8 Lo que se deja fuera
 

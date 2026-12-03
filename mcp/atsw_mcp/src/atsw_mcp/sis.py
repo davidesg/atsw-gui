@@ -4,7 +4,9 @@ La parte VARMA (drvarma) y la del VEC (drvec): el rango, con su bootstrap
 aparte (caso-rango --aparte), el VEC y la exogeneidad debil. Los casos de SIM del
 proyecto, la puerta del sistema diagonal con las CCF de sus residuos (atsw-cli
 caso-puerta), y el VARMA como corrida del caso (atsw-cli caso-estima, lo que
-hace la pagina 4 de sim_gui), con lib/sistema y lib/outvarma. Las
+hace la pagina 4 de sim_gui) por la ruta U, la V o la forma echelon, con
+el orden del VAR por la V y la busqueda de indices (caso-ordenes,
+caso-indices), con lib/sistema y lib/outvarma. Las
 herramientas y sus argumentos se llaman como las de sima. El VEC, la
 simplificacion, la estructura y la prevision llegan en los pasos siguientes;
 mientras, el caso se abre en sim_gui.
@@ -77,23 +79,44 @@ N2 La identificación: run_gate devuelve también las CCF de los residuos del
    construcción—, par a par, con los retardos fuera de banda: k > 0, «A<-B»
    (B entra en la ecuación de A); k < 0, «B<-A»; k = 0, contemporánea (Σ
    completa). Elige los candidatos DE ESTA EVIDENCIA, no de una rejilla.
-N3 estimate(case, reason, p, q, diagcov, links, zeros, from_run): un
-   candidato, como corrida del caso. links «A<-B, C<-A» restringe la dinámica
-   cruzada a los pares que la evidencia señala (sin ellos, todos); zeros
-   «AR1[A<-B], MA2[B<-A]», coeficientes a cero por su nombre de la tabla.
-N4 La diagnosis viene con la corrida: la LR frente a las univariantes (en
-   muestra: necesaria, no suficiente), Hosking y Jarque-Bera multivariantes,
-   la raíz inversa mayor y cómo paró el optimizador. Un ajuste PARADO EN LA
-   PARED DE INVERTIBILIDAD MA no es un óptimo: nunca lo presentes como tal.
-N4s simplify(case, run, t): Tiao y Box. Los cruzados con |t| < t (1 por
-   defecto) a cero, una corrida hija, y la LR (y el AIC) contra su padre.
-   Varias rondas son normales. Un ajuste en la pared MA no se simplifica.
+N2v LA RUTA V (Tiao y Box: el vector primero) es otra lectura de los MISMOS
+   univariantes, tras la MISMA puerta: el ARMA regular de cada serie se
+   sustituye por un AR(p)/MA(q) libre, y sus factores anuales multiplican su
+   fila. La ruta es una opción de CADA corrida (route=), no del caso: un
+   caso puede tener corridas U, V y echelon y compararlas.
+   lag_order(case, pmax): VAR(1..pmax) por la V, por MV exacta, la LR de cada
+   paso, AIC y BIC; la diagonal univariante, aparte (no es el VAR(0) de la
+   V). Se lee de arriba abajo y se para donde ningún paso es significativo.
+   identify_echelon(case, max_index, criterion): con MA, los índices de
+   Kronecker de la FORMA ECHELON (Lütkepohl y Poskitt), por SC o HQ. El
+   orden de las series es parte de la forma. Es mínimos cuadrados: el modelo
+   se estima luego con estimate(indices=...).
+N3 estimate(case, reason, p, q, diagcov, links, zeros, from_run, route,
+   indices, start): un candidato, como corrida del caso. links «A<-B, C<-A»
+   restringe la dinámica cruzada a los pares que la evidencia señala (sin
+   ellos, todos; no en la forma echelon); zeros «AR1[A<-B], MA2[B<-A]», y en
+   la V o en echelon también lo propio, «phi_A[B^2]», a cero por su nombre.
+   route "U" (por omisión) o "V"; indices «1,0»: la forma echelon (p y q no
+   cuentan). start: "" (el del motor), "zero", "ols" o "echelon" (este, solo
+   con indices).
+N4 La diagnosis viene con la corrida: la LR (en la U, frente a las
+   univariantes; en la V y en echelon, frente al MISMO modelo sin cruzados:
+   dilo), Hosking y Jarque-Bera multivariantes, la raíz inversa mayor y cómo
+   paró el optimizador. En la V y en echelon, las notas del motor (un AR
+   univariante más largo que p) y el contraste del FACTOR DE FILA: si se
+   rechaza, compara con la ruta U. Un ajuste PARADO EN LA PARED DE
+   INVERTIBILIDAD MA no es un óptimo: nunca lo presentes como tal.
+N4s simplify(case, run, t): Tiao y Box. Los cruzados (en la V y en echelon,
+   también lo propio) con |t| < t (1 por defecto) a cero, una corrida hija
+   por la misma ruta, y la LR (y el AIC) contra su padre. Varias rondas son
+   normales. Un ajuste en la pared MA no se simplifica.
 N4t structure(case, run): ¿es el sistema simultáneo? Cada par a cero y,
    con hasta cuatro series, cada orden triangular, por LR. Si un orden se
    sostiene, es una RED DE TRANSFERENCIA: OFRECE atsw-mt; no vayas solo.
    Solo si el analista lo pide, pass_to_mt=True da de alta el caso de MT (la
    salida primero). El veredicto vale lo que valga el orden del ajuste: con
-   orden bajo puede salir una retroalimentación espuria.
+   orden bajo puede salir una retroalimentación espuria. No en la forma
+   echelon: allí los cruzados los dicen los índices.
 Un empate (LR con p cerca de 0,05, o dos candidatos que leen lo mismo) se
 resuelve ESTIMANDO LOS DOS, no eligiendo sobre el papel. Nunca decidas nodos
 en lote: elegir candidatos antes de ver las CCF es decidir sin la evidencia.
@@ -178,20 +201,73 @@ def crea():
                                            "--por", "asistente"))
 
     @app.tool()
+    def lag_order(case: str, pmax: int = 3) -> str:
+        """N2v/N3, el orden del VAR por la RUTA V (Tiao y Box): VAR(1..pmax), cada uno
+        por MV exacta con drvarma, con la LR de cada paso contra el anterior, AIC, BIC
+        y la LR de cada uno contra el mismo modelo sin cruzados. La diagonal
+        univariante (la puerta) va aparte, con su AIC y su BIC: no es el VAR(0) de la
+        V. Un VAR por debajo del que anida se repite desde cero. Devuelve la tabla y
+        la lectura (el orden de la LR, el del AIC y el del BIC). Tras la puerta."""
+        def f():
+            if not 1 <= int(pmax) <= 12:
+                raise cli.NoSePuede("pmax: de 1 a 12")
+            return cli.atsw_cli("caso-ordenes", cli.comprueba_id("el caso", case), "--pmax", str(int(pmax)),
+                                "--por", "asistente")
+        return _hazlo(f)
+
+    @app.tool()
+    def identify_echelon(case: str, max_index: int = 3, criterion: str = "SC") -> str:
+        """N2v, los índices de Kronecker de la FORMA ECHELON (Lütkepohl y Poskitt 1996),
+        con drvarma -echelon search: un VAR largo y mínimos cuadrados por candidato,
+        cada índice de 0 a max_index, y la elección por SC (por omisión) o HQ (que
+        sobreajusta). El orden de las series del caso es parte de la forma. No estima:
+        el modelo, luego, con estimate(indices=...)."""
+        def f():
+            if criterion not in ("SC", "HQ"):
+                raise cli.NoSePuede("criterion: SC o HQ")
+            return cli.atsw_cli("caso-indices", cli.comprueba_id("el caso", case), "--nmax", str(int(max_index)),
+                                "--criterio", criterion, "--por", "asistente")
+        return _hazlo(f)
+
+    @app.tool()
     def estimate(case: str, reason: str, p: int = 1, q: int = 0, diagcov: bool = False,
-                 links: str = "", zeros: str = "", from_run: str = "") -> str:
+                 links: str = "", zeros: str = "", from_run: str = "", route: str = "U",
+                 indices: str = "", start: str = "") -> str:
         """N3/N4, un candidato VARMA como corrida del caso (drvarma), tras la puerta.
         p, q: la dinámica cruzada; diagcov: Σ diagonal; links «A<-B, C<-A»: los pares
         con dinámica cruzada (sin ellos, todos); zeros «AR1[A<-B], MA2[B<-A]»: a cero
-        por su nombre; from_run: la corrida de la que sale. Devuelve el optimizador, la
-        log-verosimilitud, la LR frente a las univariantes, Hosking y Jarque-Bera, la
-        raíz inversa mayor y la tabla de parámetros de drvarma. Si drvarma no deja
-        resultados, no queda la corrida. La razón es obligatoria."""
+        por su nombre (en la V y en echelon también lo propio, «phi_A[B^2]»); from_run:
+        la corrida de la que sale. route: "U" (los univariantes en la diagonal) o "V"
+        (Tiao y Box: un AR(p)/MA(q) libre por serie); indices «1,0»: la forma echelon,
+        uno por serie en el orden del caso (p, q y links no cuentan); start: "" (el del
+        motor), "zero", "ols" o "echelon" (solo con indices). Devuelve el optimizador,
+        la log-verosimilitud, la LR (frente a las univariantes en la U; frente al mismo
+        modelo sin cruzados en la V y en echelon), las notas de la ruta, el factor de
+        fila, Hosking y Jarque-Bera, la raíz inversa mayor y la tabla de parámetros de
+        drvarma. Si drvarma no deja resultados, no queda la corrida. La razón es
+        obligatoria."""
         def f():
             if not reason.strip():
                 raise cli.NoSePuede("la razón no puede ir vacía")
-            a = ["caso-estima", cli.comprueba_id("el caso", case),
-                 "--p", str(int(p)), "--q", str(int(q))]
+            ruta = (route or "U").strip().upper()
+            if ruta not in ("U", "V"):
+                raise cli.NoSePuede("route: U o V (la forma echelon, con indices)")
+            ind = (indices or "").replace(" ", "")
+            if ind and not all(x.isdigit() for x in ind.split(",")):
+                raise cli.NoSePuede(f"indices «{indices}»: uno por serie, «1,0»")
+            if ind and links:
+                raise cli.NoSePuede("en la forma echelon los cruzados los dicen los índices: sin links")
+            a = ["caso-estima", cli.comprueba_id("el caso", case)]
+            if ind:
+                a += ["--echelon", ind]
+            else:
+                a += ["--p", str(int(p)), "--q", str(int(q))]
+                if ruta == "V":
+                    a += ["--ruta", "V"]
+            if start:
+                if start not in ("zero", "ols", "echelon"):
+                    raise cli.NoSePuede("start: zero, ols o echelon")
+                a += ["--arranque", start]
             if diagcov:
                 a += ["--diagcov"]
             for l in _lista(links):
@@ -317,8 +393,9 @@ def crea():
     @app.tool()
     def simplify(case: str, run: str, reason: str = "", t: float = 1.0) -> str:
         """N4s, la simplificación de Tiao y Box (1981, §4) sobre el VARMA de la corrida
-        run: los coeficientes cruzados con |t| < t a cero (además de los que ya
-        estaban), una corrida hija, y la LR contra run, con el AIC. Varias rondas son
+        run: los coeficientes cruzados (en la ruta V y en la forma echelon, también los
+        propios, phi y theta) con |t| < t a cero (además de los que ya estaban), una
+        corrida hija por la misma ruta, y la LR contra run, con el AIC. Varias rondas son
         normales. Devuelve lo mismo que estimate, con la línea «contra run»."""
         def f():
             a = ["caso-simplifica", cli.comprueba_id("el caso", case), cli.comprueba_id("la corrida", run),

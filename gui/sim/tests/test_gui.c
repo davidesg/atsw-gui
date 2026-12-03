@@ -605,6 +605,13 @@ int main( int argc, char **argv )
     printf( "órdenes         : %s\n", etiqueta( m->vv.ver_ordenes ) );
     check( gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(m->vv.s_usar_p) ) == 3,
            "se propone llevar el p de la LR", NULL );
+    check( vector_matrices( m, 0 ) && espera( m, 300 ), "las matrices de Tiao y Box corren (drvarma -matrices)", NULL );
+    check( m->vv.mat && m->vv.mat->mat.K == 6 && fabs( m->vv.mat->mat.M[0] - 66.5861 ) < 1e-4 &&
+           m->vv.mat->mat.p_ml == 1 && !strcmp( m->vv.mat->mat.s[0], ".-++" ),
+           "M(1) = 66.5861, los símbolos de S_1 y, por M(l), l = 1 (los del porte)", etiqueta( m->vv.tabla_mat ) );
+    printf( "%s", etiqueta( m->vv.tabla_mat ) );
+    check( contiene( etiqueta( m->vv.tabla_mat ), "66.59" ) && contiene( etiqueta( m->vv.ver_mat ), "M(l)" ),
+           "la tabla de Tiao y Box y su lectura", etiqueta( m->vv.ver_mat ) );
     check( vector_buscar( m, 3, "SC" ) && espera( m, 300 ), "la búsqueda de índices corre", NULL );
     check( m->vv.bus && m->vv.bus->ncand == 16 && !strcmp( m->vv.bus->elegido, "3,1" ) &&
            contiene( etiqueta( m->vv.tabla_ind ), "3,1" ),
@@ -626,8 +633,9 @@ int main( int argc, char **argv )
         gchar *pu = g_strdup( m->vv.firma );
         vector_libera( m );
         vector_desde( m );
-        check( m->vv.pmax == 3 && m->vv.bus && !strcmp( m->vv.bus->elegido, "3,1" ) && m->vv.p_lr == 3,
-               "al abrir el sistema se releen la tabla y la búsqueda", NULL );
+        check( m->vv.pmax == 3 && m->vv.bus && !strcmp( m->vv.bus->elegido, "3,1" ) && m->vv.p_lr == 3 &&
+               m->vv.mat && m->vv.mat->mat.nM == 6,
+               "al abrir el sistema se releen la tabla, la búsqueda y las matrices", NULL );
         g_free( pu );
     }
     m->mod.ruta = SIS_RUTA_U;

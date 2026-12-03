@@ -169,6 +169,12 @@ int main( int argc, char **argv )
           "la busqueda de indices" );
       ok( sis_orden_busqueda( &s, 3, "AIC", "b", buf, sizeof buf, av, 32 ) == -1,
           "la busqueda: solo SC o HQ" );
+      k = sis_orden_matrices( &s, 8, "mt", buf, sizeof buf, av, 32 ); o[0] = 0;
+      for ( j = 0; j < k; j++ ) { strcat( o, j ? " " : "" );
+         strcat( o, strrchr( av[j], '/' ) ? strrchr( av[j], '/' ) + 1 : av[j] ); }
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -matrices 8 -o mt" ), "la identificacion por matrices" );
+      k = sis_orden_matrices( &s, 0, "mt", buf, sizeof buf, av, 32 );
+      ok( k == 7 && !strcmp( av[4], "-matrices" ) && !strcmp( av[5], "-o" ), "-matrices sin K: el del motor" );
       mo.ruta = SIS_RUTA_U; mo.arranque = SIS_ARRANQUE_ECHELON;
       ORDEN( &mo, "x" );
       ok( !strstr( o, "-start" ), "-start echelon solo con la forma echelon" );

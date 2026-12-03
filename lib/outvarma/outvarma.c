@@ -334,6 +334,79 @@ static const char *lee_busqueda( const char *p, VarmaOut *v )
    return p;
 }
 
+/* La identificacion por matrices (-matrices), tras su titulo, hasta «These
+ * are identifications». Las filas: «R 1 A v v s s», «S(1) 2 B v v s s»,
+ * «P 1 A v v t t s s», «M 1 M df p aic d d».                            */
+static const char *lee_matrices( const char *p, VarmaOut *v )
+{
+   OvMatrices *x = &v->mat;
+   char l[1024];
+   const char *q;
+
+   x->hay = 1;
+   while ( ( q = linea( p, l, sizeof l ) ) ) {
+      const char *s = sb( l );
+      char tag[8], nom[OV_NOMBRE], *tok[3 * OV_MAX_SER + 8], buf[1024];
+      int  nt = 0, k, i, j, m;
+
+      p = q;
+      if ( empieza( s, "These are identifications" ) ) break;
+      if ( sscanf( s, "On the stationary series of the gate, w_t, %d observations, %d lags", &x->n, &x->K ) == 2 )
+         continue;
+      if ( empieza( s, "Series, in order:" ) ) {
+         char *t;
+         copia( buf, sizeof buf, s + 17 );
+         for ( t = strtok( buf, " " ); t && x->m < OV_MAX_SER; t = strtok( NULL, " " ) )
+            copia( x->noms[x->m++], OV_NOMBRE, t );
+         continue;
+      }
+      if ( strstr( s, "squares with a constant, on the same " ) ) {
+         sscanf( strstr( s, "on the same " ), "on the same %d observations", &x->T );
+         continue;
+      }
+      if ( empieza( s, "By M(l) at 5%, the last significant l: " ) ) {
+         x->p_ml = atoi( s + 39 );
+         continue;
+      }
+      m = x->m;
+      if ( m < 1 ) continue;
+      copia( buf, sizeof buf, s );
+      {
+         char *t;
+         for ( t = strtok( buf, " " ); t && nt < (int) ( sizeof tok / sizeof *tok ); t = strtok( NULL, " " ) ) tok[nt++] = t;
+      }
+      if ( nt < 3 ) continue;
+      copia( tag, sizeof tag, tok[0] );
+      k = atoi( tok[1] );
+      if ( k < 1 || k > OV_MAX_MLAG ) continue;
+      if ( !strcmp( tag, "M" ) && nt >= 5 ) {
+         x->M[k - 1] = atof( tok[2] ); x->df = atoi( tok[3] ); x->pM[k - 1] = atof( tok[4] );
+         if ( nt >= 6 ) x->aic[k - 1] = atof( tok[5] );
+         if ( k > x->nM ) x->nM = k;
+         continue;
+      }
+      copia( nom, sizeof nom, tok[2] );
+      for ( i = 0; i < m && strcmp( x->noms[i], nom ); i++ ) ;
+      if ( i == m ) continue;
+      {
+         char *dst = NULL;
+         int   off = !strcmp( tag, "P" ) ? 3 + 2 * m : 3 + m;     /* donde empiezan los simbolos */
+         if ( !strcmp( tag, "R" ) ) dst = x->r[k - 1];
+         else if ( !strcmp( tag, "S" ) ) dst = x->s[k - 1];
+         else if ( !strcmp( tag, "P" ) ) dst = x->ph[k - 1];
+         else if ( !strncmp( tag, "S(", 2 ) ) {
+            int qq = atoi( tag + 2 );
+            if ( qq >= 1 && qq <= OV_MAX_MQ ) { dst = x->sq[qq - 1][k - 1]; if ( qq > x->qmax ) x->qmax = qq; }
+         }
+         if ( !dst || nt < off + m ) continue;
+         for ( j = 0; j < m; j++ ) dst[i * m + j] = tok[off + j][0];
+         dst[m * m] = 0;
+         for ( j = 0; j < m * m; j++ ) if ( !dst[j] ) dst[j] = ' ';
+      }
+   }
+   return p;
+}
+
 /* Una matriz m x m de filas «  NOMBRE  a  b ...». */
 static const char *lee_matriz( const char *p, int m, double out[OV_MAX_SER][OV_MAX_SER] )
 {
@@ -638,6 +711,7 @@ int ov_parse( const char *texto, VarmaOut *v )
          continue;
       }
       if ( empieza( s, "THE ROW FACTOR" ) )           { p = lee_factor( p, v ); continue; }
+      if ( empieza( s, "THE IDENTIFICATION BY MATRICES" ) ) { p = lee_matrices( p, v ); continue; }
       if ( empieza( s, "THE ECHELON INDEX SEARCH" ) ) {
          p = lee_busqueda( p, v );
          v->ruta = 'E';

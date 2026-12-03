@@ -43,6 +43,7 @@ corre boot   $M $K 2 0 -irfboot 30
 corre rutav  $M $K 2 0 -route v -zero "phi_MINK[B^2],AR2[MINK<-MUSKRAT]"
 corre ech    $M $K 0 0 -echelon 1,0
 corre busca  $M $K 0 0 -echelon search
+corre matrices $M $K 0 0 -matrices
 MON=$LIB/../engines/drvarma/tests/escalera/data/monetario
 cp "$MON/IPI_m07.pre" "$MON/IPC_m07.pre" "$MON/WTI_m03.pre" "$W/"
 corre factor    IPI_m07.pre IPC_m07.pre 1 0 -route v -factortest

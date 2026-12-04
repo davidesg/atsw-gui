@@ -840,7 +840,7 @@ mira "ficha: el .pre que vino del extra Python lo dice" \
 # Lo que la madre copia tiene que estar entero: el manifiesto se lee, el caso
 # es de SIM con el sha256 de cada .pre, cada .pre es un optimo (fue lo
 # reproduce) y los datos de m00 son los del datos.csv.
-for X in jenkins_alavi:MUSKRAT,MINK:62 johansen_juselius:LRM,LRY,IBO,IDE:55 tiao_box:GAS,CO2:296; do
+for X in jenkins_alavi:MUSKRAT,MINK:62 johansen_juselius:LRM,LRY,IBO,IDE:55 tiao_box:GAS,CO2:296 politica_monetaria:IPI,IPC,WTI,FF:216; do
 EJN=${X%%:*}; SER=$(echo "$X" | cut -d: -f2 | tr , ' '); NOBS=${X##*:}
 EJ="$WORK/$EJN"
 cp -R "$R/docs/ejemplos/$EJN" "$EJ"

@@ -1,0 +1,46 @@
+#! sim_gui --proyecto @EJEMPLOS@/politica_monetaria/proyecto.yaml --caso C1
+# La puerta, la busqueda de los indices de Kronecker, la forma echelon que
+# elige SC, la que elige HQ, y la comparacion entre las dos.
+# limite 900
+ventana sim_gui
+tamano 1100 760
+rotulo sim_gui, el programa de los sistemas. Primero, la puerta.
+pestana 2 · Puerta
+boton Pasar la puerta
+rotulo El sistema diagonal tiene que reproducir los cuatro modelos univariantes.
+aguarda PUERTA SUPERADA | 120
+rotulo Pasa. La forma echelon parte de los mismos univariantes y de la misma puerta.
+pestana 3 · Identificación
+boton Ruta V: el vector (Tiao y Box)
+muestra Con MA: los índices
+rotulo En la identificación, la ruta V. Abajo, la búsqueda de los índices de Kronecker, uno por serie.
+boton Buscar índices
+aguarda Índices de la forma echelon | 120
+muestra Con MA: los índices
+rotulo Es el método de Lütkepohl y Poskitt: un VAR largo, y luego mínimos cuadrados para cada combinación de índices. Doscientas cincuenta y seis.
+rotulo El índice de cada serie es el orden de su fila: un AR y un MA de ese orden. Y los índices dicen también qué términos cruzados hay.
+rotulo Schwarz elige 0,1,0,1: la producción y el petróleo, índice cero; los precios y el tipo de interés, índice uno. Hannan y Quinn, 0,1,1,1. || Schwarz elige cero, uno, cero, uno: la producción y el petróleo, índice cero; los precios y el tipo de interés, índice uno. Hannan y Quinn, cero, uno, uno, uno.
+boton Al modelo: forma echelon 0,1,0,1 (SC)
+espera 1000
+rotulo Al modelo: la forma echelon con los índices de Schwarz. El orden de las series es parte del modelo.
+pestana 5 · Estimación
+boton Estimar
+rotulo drvarma estima la forma echelon por máxima verosimilitud exacta.
+aguarda Convergió | 300
+rotulo Converge, por máxima verosimilitud exacta. Veintiséis parámetros: una VARMA(1,1) completa tendría cuarenta y cinco. || Converge, por máxima verosimilitud exacta. Veintiséis parámetros: una VARMA uno uno completa tendría cuarenta y cinco.
+rotulo Frente al mismo modelo sin términos cruzados, la LR es de 93 con 15 grados de libertad: las series se explican unas a otras. || Frente al mismo modelo sin términos cruzados, la ele erre es de noventa y tres con quince grados de libertad: las series se explican unas a otras.
+rotulo ¿Y los índices de Hannan y Quinn? Volvemos a la identificación.
+pestana 3 · Identificación
+muestra Con MA: los índices
+boton Al modelo: 0,1,1,1 (HQ)
+espera 1000
+rotulo Al modelo: 0,1,1,1. El petróleo pasa a índice uno: su fila gana un AR y un MA, y ocho parámetros más. || Al modelo: cero, uno, uno, uno. El petróleo pasa a índice uno: su fila gana un AR y un MA, y ocho parámetros más.
+pestana 5 · Estimación
+boton Estimar
+rotulo Los dos modelos están anidados: el de Schwarz es el de Hannan y Quinn con esos ocho parámetros a cero.
+aguarda Se paró | 300
+rotulo Se para sin el criterio estricto: no es un óptimo seguro. Pero desde el arranque de la etapa II llega a la misma logL, hasta el sexto decimal.
+rotulo La logL sube de −1693,3 a −1682,4: la LR es 21,9 con 8 grados de libertad, p = 0,005. Los datos se quedan con los índices de Hannan y Quinn. || La logL sube de menos mil seiscientos noventa y tres a menos mil seiscientos ochenta y dos: la ele erre es veintidós con ocho grados de libertad, pe igual a cero coma cero cero cinco. Los datos se quedan con los índices de Hannan y Quinn.
+rotulo La búsqueda es por mínimos cuadrados, una guía; la decisión, por máxima verosimilitud exacta. Como en la ruta V.
+rotulo -
+salir

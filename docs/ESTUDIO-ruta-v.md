@@ -296,6 +296,11 @@ previsión, la evaluación, la IRF, el proyecto en disco y los modelos US.
    y Box»** con el horno de gas (los datos van a `ATSW/Ejemplos`).
 4. **atsw-cli y atsw-sis.**
 5. **El vídeo «SIM 3»:** la forma echelon (visón y rata almizclera, o la
-   harina de la batería).
+   harina de la batería). Al hacerlo (4-dic-2026), las dos acababan en la
+   pared MA: el visón con MUSKRAT diferenciado da una raíz MA unitaria con
+   cualquier índice con MA, y la harina para en un punto distinto en cada
+   plataforma. El vídeo usa las cuatro series monetarias de la batería
+   (IPI, IPC, WTI, FF), que convergen limpias: el ejemplo
+   `politica_monetaria`.
 
 Cada fase con `make check` entero y CI verde en las tres plataformas.

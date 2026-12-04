@@ -2175,7 +2175,13 @@ static const struct { const char *dir, *rotulo, *globo; } EJEMPLOS[] = {
       "interés, trimestrales, 1974–1987. Los cuatro modelos univariantes están "
       "hechos y elegidos; el sistema, el caso C1, está por estimar en sim_gui: "
       "el rango de cointegración y el VEC. Es el ejemplo del capítulo «El VEC» "
-      "del manual." } };
+      "del manual." },
+    { "tiao_box", "El horno de gas (SIM · ruta V)",
+      "Tiao y Box (1981): el caudal de gas y el CO2 de un horno, la serie J de "
+      "Box y Jenkins, 296 pares cada 9 segundos. Los dos modelos univariantes "
+      "están hechos en art y elegidos; el sistema, el caso C1, está por estimar "
+      "en sim_gui por la ruta V: el vector entero, sin decir cuál es la "
+      "entrada. Es el ejemplo del vídeo «SIM 2: Tiao y Box»." } };
 
 /* Donde esta instalado el ejemplo (g_free), o NULL. */
 static gchar *ejemplo_fuente( const char *dir )

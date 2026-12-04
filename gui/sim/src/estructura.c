@@ -354,8 +354,9 @@ void estructura_refresca( Sim *m )
     } else if (D->corriendo || !v)
         gtk_label_set_text( GTK_LABEL(D->ver_simpl), "" );
     else
-        sim_veredicto( D->ver_simpl, SIM_AMBAR, "Simplificar: los coeficientes cruzados con |t| < 1 a "
-                       "cero, y una estimación nueva (hija de ésta), contrastada contra ella." );
+        sim_veredicto( D->ver_simpl, SIM_AMBAR, "Simplificar: los coeficientes %scon |t| < 1 a "
+                       "cero, y una estimación nueva (hija de ésta), contrastada contra ella.",
+                       v->ruta == 'V' || v->ruta == 'E' ? "cruzados y propios " : "cruzados " );
 
     /* «¿Es una red?» */
     gtk_widget_hide( D->b_pasar_mt );

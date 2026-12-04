@@ -128,7 +128,7 @@ typedef struct {
     GtkWidget *s_pmax, *b_ordenes, *tabla, *ver_ordenes, *s_usar_p, *b_usar_var;
     GtkWidget *s_nmax, *cb_crit, *b_buscar, *tabla_ind, *ver_indices;
     GtkWidget *b_usar_ind, *b_usar_otro;
-    GtkWidget *b_matrices, *tabla_mat, *ver_mat;   /* -matrices: M(l), R_k, S_k */
+    GtkWidget *b_matrices, *s_kmat, *tabla_mat, *ver_mat;   /* -matrices [K]: M(l), R_k, S_k */
     GtkWidget *b_parar;
     VvFila     fila[VV_PMAX + 1];   /* fila[p], p = 1..pmax                */
     int        pmax;          /* las filas que hay (0: ninguna)            */

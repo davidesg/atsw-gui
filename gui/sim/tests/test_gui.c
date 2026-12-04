@@ -605,6 +605,8 @@ int main( int argc, char **argv )
     printf( "órdenes         : %s\n", etiqueta( m->vv.ver_ordenes ) );
     check( gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(m->vv.s_usar_p) ) == 3,
            "se propone llevar el p de la LR", NULL );
+    check( vector_matrices( m, 8 ) && espera( m, 300 ) && m->vv.mat && m->vv.mat->mat.K == 8 &&
+           m->vv.mat->mat.nM == 8, "«hasta k = 8»: las matrices hasta el retardo 8", NULL );
     check( vector_matrices( m, 0 ) && espera( m, 300 ), "las matrices de Tiao y Box corren (drvarma -matrices)", NULL );
     check( m->vv.mat && m->vv.mat->mat.K == 6 && fabs( m->vv.mat->mat.M[0] - 66.5861 ) < 1e-4 &&
            m->vv.mat->mat.p_ml == 1 && !strcmp( m->vv.mat->mat.s[0], ".-++" ),

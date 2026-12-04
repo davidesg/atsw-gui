@@ -167,7 +167,7 @@ void vector_olvida( Sim *m )
     V->pila = V->ver_pide = V->s_pmax = V->b_ordenes = V->tabla = V->ver_ordenes = NULL;
     V->s_usar_p = V->b_usar_var = V->s_nmax = V->cb_crit = V->b_buscar = V->tabla_ind = NULL;
     V->ver_indices = V->b_usar_ind = V->b_usar_otro = V->b_parar = NULL;
-    V->b_matrices = V->tabla_mat = V->ver_mat = NULL;
+    V->b_matrices = V->s_kmat = V->tabla_mat = V->ver_mat = NULL;
 }
 
 void vector_libera( Sim *m )
@@ -686,7 +686,20 @@ static void on_ordenes( GtkButton *b, Sim *m )
 }
 
 static void on_buscar( GtkButton *b, Sim *m ) { (void) b; vector_buscar( m, -1, NULL ); }
-static void on_matrices( GtkButton *b, Sim *m ) { (void) b; vector_matrices( m, 0 ); }
+static void on_matrices( GtkButton *b, Sim *m )
+{
+    (void) b;
+    vector_matrices( m, gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(m->vv.s_kmat) ) );
+}
+
+/* 0 retardos es «los del motor», max(6, la frecuencia): se ve «auto». */
+static gboolean on_kmat_texto( GtkSpinButton *s, gpointer d )
+{
+    (void) d;
+    if ( gtk_spin_button_get_value_as_int( s ) != 0 ) return FALSE;
+    gtk_entry_set_text( GTK_ENTRY(s), "auto" );
+    return TRUE;
+}
 
 static void on_usar_var( GtkButton *b, Sim *m )
 {
@@ -737,9 +750,20 @@ GtkWidget *vector_caja_new( Sim *m )
     V->b_matrices = gtk_button_new_with_label( "Calcular las matrices" );
     gtk_widget_set_tooltip_text( V->b_matrices, "R_k, S_k y la autorregresión por pasos con M(l), sobre "
                                  "las estacionarias de la puerta (drvarma -matrices)" );
-    gtk_widget_set_halign( V->b_matrices, GTK_ALIGN_START );
     g_signal_connect( V->b_matrices, "clicked", G_CALLBACK(on_matrices), m );
-    gtk_box_pack_start( GTK_BOX(caja), V->b_matrices, FALSE, FALSE, 0 );
+    {
+        GtkWidget *fk = gtk_box_new( GTK_ORIENTATION_HORIZONTAL, 6 );
+        gtk_box_pack_start( GTK_BOX(fk), V->b_matrices, FALSE, FALSE, 0 );
+        gtk_box_pack_start( GTK_BOX(fk), gtk_label_new( "hasta k =" ), FALSE, FALSE, 0 );
+        V->s_kmat = gtk_spin_button_new_with_range( 0, 24, 1 );
+        gtk_spin_button_set_value( GTK_SPIN_BUTTON(V->s_kmat), 0 );
+        gtk_entry_set_width_chars( GTK_ENTRY(V->s_kmat), 4 );
+        gtk_widget_set_tooltip_text( V->s_kmat, "Los retardos de las matrices. «auto»: los del motor, "
+                                     "max(6, la frecuencia), dentro de lo que da la muestra." );
+        g_signal_connect( V->s_kmat, "output", G_CALLBACK(on_kmat_texto), NULL );
+        gtk_box_pack_start( GTK_BOX(fk), V->s_kmat, FALSE, FALSE, 0 );
+        gtk_box_pack_start( GTK_BOX(caja), fk, FALSE, FALSE, 0 );
+    }
     V->tabla_mat = sim_mono( "" );
     gtk_box_pack_start( GTK_BOX(caja), V->tabla_mat, FALSE, FALSE, 0 );
     V->ver_mat = veredicto();

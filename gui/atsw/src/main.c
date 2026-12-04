@@ -2181,7 +2181,14 @@ static const struct { const char *dir, *rotulo, *globo; } EJEMPLOS[] = {
       "Box y Jenkins, 296 pares cada 9 segundos. Los dos modelos univariantes "
       "están hechos en art y elegidos; el sistema, el caso C1, está por estimar "
       "en sim_gui por la ruta V: el vector entero, sin decir cuál es la "
-      "entrada. Es el ejemplo del vídeo «SIM 2: Tiao y Box»." } };
+      "entrada. Es el ejemplo del vídeo «SIM 2: Tiao y Box»." },
+    { "politica_monetaria", "La política monetaria (SIM · forma echelon)",
+      "La producción industrial, los precios, el petróleo y el tipo de los "
+      "fondos federales de EE. UU., mensuales, 1990–2007 (FRED). Los cuatro "
+      "modelos univariantes están hechos en art y elegidos; el sistema, el caso "
+      "C1, está por estimar en sim_gui por la forma echelon: la búsqueda de los "
+      "índices de Kronecker dice qué parámetros hacen falta. Es el ejemplo del "
+      "vídeo «SIM 3: la forma echelon»." } };
 
 /* Donde esta instalado el ejemplo (g_free), o NULL. */
 static gchar *ejemplo_fuente( const char *dir )

@@ -1,0 +1,73 @@
+# Proyecto de ATSW GUI. El nombre de cada fichero es CORTESIA:
+# la identidad esta aqui, y ningun programa parsea un nombre.
+schema_version: 2
+id: politica_monetaria
+titulo: La política monetaria
+creado: "2026-12-04"
+analista: ""
+herramienta: fue
+raiz: .
+
+series:
+  IPI:
+  IPC:
+  WTI:
+  FF:
+
+# La cadena de iteracion. padre vacio = raiz.
+# razon vacia = NO CONSTA, y no consta nunca significa cuadra.
+modelos:
+  IPI/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  IPC/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  WTI/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  FF/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  IPI/m01:
+    version: 1
+    padre: m00
+    razon: "El índice de producción industrial en logaritmos, con una diferencia: AR(3) por un AR(1) anual, la estacionalidad determinista (cinco armónicos y la alterna) y un impulso en septiembre de 2005 (el huracán Katrina). Hecho en art por la vía guiada; es el modelo univariante de la batería de drvarma."
+    elegido: si
+    razon_elegido: El de art por la vía guiada, para el sistema.
+  IPC/m01:
+    version: 1
+    padre: m00
+    razon: "El índice de precios de consumo en logaritmos, con una diferencia: AR(2), la estacionalidad determinista, el impulso de septiembre de 2005 y el escalón de agosto de 1990 (la guerra del Golfo), los dos con su dinámica. Hecho en art por la vía guiada; es el modelo univariante de la batería de drvarma."
+    elegido: si
+    razon_elegido: El de art por la vía guiada, para el sistema.
+  WTI/m01:
+    version: 1
+    padre: m00
+    razon: "El precio del petróleo (WTI) en logaritmos, con una diferencia: AR(1) y la intervención de agosto de 1990 (la guerra del Golfo). Hecho en art por la vía guiada; es el modelo univariante de la batería de drvarma."
+    elegido: si
+    razon_elegido: El de art por la vía guiada, para el sistema.
+  FF/m01:
+    version: 1
+    padre: m00
+    razon: "El tipo de los fondos federales, en niveles, con una diferencia: AR(3), sin media. Hecho en art por la vía guiada; es el modelo univariante de la batería de drvarma."
+    elegido: si
+    razon_elegido: El de art por la vía guiada, para el sistema.
+
+# Lo que se cruza: series EN ORDEN, cada una con el modelo
+# con que entra y el sha256 de su .pre. Ver DISENO-casos.md.
+casos:
+  C1:
+    motor: drvarma
+    titulo: La política monetaria
+    razon: "¿Cómo se mueven juntas la actividad, los precios, el petróleo y el tipo de interés? Cuatro series: un VARMA entero tiene demasiados parámetros, y la forma echelon dice cuáles hacen falta. El orden de las series es parte del modelo."
+    creado: "2026-12-04"
+    entradas: IPI/m01@c7b36daaadea4baff9dd97d2e883b13919196aa153787c58063cc6b423779f49 IPC/m01@0bd962c355031d6646e63ddec990662b39a06eb87093371ddfe5a7e6d179d81f WTI/m01@6e3afa7fe7e8f0f6d76390ceae2f19bf0b99bb9851f7dca5d7a88abc0a05f236 FF/m01@594f1923921e72d37eadec3b85ced79f1e57a1d34ed1f62004c71ef4cbb9c2fe

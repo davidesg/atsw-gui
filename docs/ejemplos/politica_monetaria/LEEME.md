@@ -39,7 +39,7 @@ de la forma echelon. Está por estimar. Ábrelo en sim_gui:
 2. en «3 · Identificación», la ruta V y la búsqueda de los índices de
    Kronecker (Lütkepohl y Poskitt): SC elige 0,1,0,1 y HQ elige 0,1,1,1;
 3. la forma echelon 0,1,0,1 por máxima verosimilitud exacta: 26 parámetros,
-   frente a los 45 de una VARMA(1,1) completa;
+   frente a los 45 de un VARMA(1,1) completo;
 4. la de HQ, 0,1,1,1, y la LR entre las dos.
 
 ## Cómo se hizo

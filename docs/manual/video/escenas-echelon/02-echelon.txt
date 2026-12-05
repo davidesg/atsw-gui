@@ -27,7 +27,7 @@ pestana 5 · Estimación
 boton Estimar
 rotulo drvarma estima la forma echelon por máxima verosimilitud exacta.
 aguarda Convergió | 300
-rotulo Converge, por máxima verosimilitud exacta. Veintiséis parámetros: una VARMA(1,1) completa tendría cuarenta y cinco. || Converge, por máxima verosimilitud exacta. Veintiséis parámetros: una VARMA uno uno completa tendría cuarenta y cinco.
+rotulo Converge, por máxima verosimilitud exacta. Veintiséis parámetros: un VARMA(1,1) completo tendría cuarenta y cinco. || Converge, por máxima verosimilitud exacta. Veintiséis parámetros: un VARMA uno uno completo tendría cuarenta y cinco.
 rotulo Frente al mismo modelo sin términos cruzados, la LR es de 93 con 15 grados de libertad: las series se explican unas a otras. || Frente al mismo modelo sin términos cruzados, la ele erre es de noventa y tres con quince grados de libertad: las series se explican unas a otras.
 rotulo ¿Y los índices de Hannan y Quinn? Volvemos a la identificación.
 pestana 3 · Identificación

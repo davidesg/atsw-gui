@@ -58,7 +58,7 @@ rotulo Mientras se instala, la madre sigue libre: se puede seguir trabajando en 
 aguarda El asistente está instalado | 300
 rotulo Hecho: la barra de estado dice dónde ha quedado.
 rotulo -
-portada La ventana del asistente | Asistente ▸ Ventana del asistente (Ctrl+Mayús+A) | 1000
+portada La ventana del asistente | En el menú Asistente, o con Ctrl+Mayús+A | 1000
 rotulo La ventana del asistente se abre desde el mismo menú, o con Ctrl+Mayús+A. || La ventana del asistente se abre desde el mismo menú, o con Control, Mayúsculas y A.
 rotulo -
 rotulo Se acopla a la derecha de la madre, o se suelta en su propia ventana, por ejemplo en otro monitor junto a la terminal.

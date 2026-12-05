@@ -232,6 +232,7 @@ void sim_refresca( Sim *m )
     puerta_refresca( m );
     rango_refresca( m );
     identifica_refresca( m );
+    vector_refresca( m );
     modelo_refresca( m );
     estima_refresca( m );
     diagnosis_refresca( m );
@@ -274,6 +275,7 @@ static void on_destroy( GtkWidget *w, Sim *m )
     if (m->pe.trabajo) engine_stop( m->pe.trabajo );
     if (m->pv.trabajo) engine_stop( m->pv.trabajo );
     if (m->pd.trabajo) engine_stop( m->pd.trabajo );
+    vector_olvida( m );
     memset( &m->ps, 0, sizeof m->ps );
     m->pp.b_pasar = m->pp.orden = m->pp.lista = NULL;
     m->pp.ver_puerta = m->pp.ver_notas = m->pp.ver_rango = NULL;

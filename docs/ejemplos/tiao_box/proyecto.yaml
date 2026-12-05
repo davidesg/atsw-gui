@@ -1,0 +1,49 @@
+# Proyecto de ATSW GUI. El nombre de cada fichero es CORTESIA:
+# la identidad esta aqui, y ningun programa parsea un nombre.
+schema_version: 2
+id: tiao_box
+titulo: El horno de gas
+creado: "2026-12-03"
+analista: ""
+herramienta: fue
+raiz: .
+
+series:
+  GAS:
+  CO2:
+
+# La cadena de iteracion. padre vacio = raiz.
+# razon vacia = NO CONSTA, y no consta nunca significa cuadra.
+modelos:
+  GAS/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  CO2/m00:
+    version: 0
+    padre: ""
+    razon: ""
+    rol: datos
+  GAS/m01:
+    version: 1
+    padre: m00
+    razon: "El modelo univariante del caudal de gas, hecho en art por la vía autónoma con los sesgos de la ruta V (objetivo multivariante, AR puro antes que ARMA): AR(3) en niveles, con media. Es el AR(3) de Box y Jenkins. Sin intervenciones: los saltos del gas son la excitación que mueve el CO2."
+    elegido: si
+    razon_elegido: El de la vía autónoma de art, para el sistema por la ruta V.
+  CO2/m01:
+    version: 1
+    padre: m00
+    razon: "El modelo univariante del CO2, hecho en art por la vía autónoma con los sesgos de la ruta V: AR(5) en niveles, con media (art proponía logaritmos y una diferencia; en niveles, como Tiao y Box, con Shin-Fuller y el DCD a favor de d = 0). El AR(5) antes que el ARMA(3,2), que ganaba por 2.5 de AIC. Sin intervenciones."
+    elegido: si
+    razon_elegido: El de la vía autónoma de art, para el sistema por la ruta V.
+
+# Lo que se cruza: series EN ORDEN, cada una con el modelo
+# con que entra y el sha256 de su .pre. Ver DISENO-casos.md.
+casos:
+  C1:
+    motor: drvarma
+    titulo: El horno de gas
+    razon: "¿Mueve el gas el CO2, y con qué retardo? Tiao y Box (1981): el vector entero, sin decir al método cuál es la entrada."
+    creado: "2026-12-03"
+    entradas: GAS/m01@e6596fe2237e4e7b678dff7fb11cb5d61f7b396b9a6b6e93fab29c4508184da6 CO2/m01@abc430ca446f5831570165ed37455ca56968b90570f303a3c87bc7bd8b799390

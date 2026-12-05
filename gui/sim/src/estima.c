@@ -51,16 +51,12 @@ static gboolean pulso( gpointer d )
     return G_SOURCE_CONTINUE;
 }
 
-/* El modelo del .out a la pagina 4: p, q, Sigma, los enlaces y como se
- * trato la diagonal. Lo que el .out no dice (-m, -hessian, -lik) se deja. */
+/* El modelo del .out a la pagina 4: p, q, la ruta y sus indices, Sigma, los
+ * enlaces, como se trato la diagonal y los ceros (lib/sistema). Lo que el
+ * .out no dice (-m, -hessian, -lik, el arranque) se deja.               */
 static void modelo_del_out( Sim *m, const VarmaOut *v )
 {
-    m->mod.p = v->p;
-    m->mod.q = v->q;
-    m->mod.diagcov = v->sigma_diagonal;
-    m->mod.redet = v->det_reestimados;
-    m->mod.fixarma = v->arma_fijos;
-    sis_enlaces_de_texto( &m->sis, &m->mod, v->enlaces );
+    sis_modelo_de_out( &m->sis, &m->mod, v );
 }
 
 /* ¿Es un .out de drvec? Su primera linea lo dice. */
@@ -376,8 +372,10 @@ void estima_refresca( Sim *m )
         sim_veredicto( E->ver_fin, SIM_ROJO, "drvarma salió con %d.", E->rc );
     else if (v->tiene_lr)
         sim_veredicto( E->ver_fin, SIM_VERDE, "Convergió en %d iteraciones: logL = %.6f, %d parámetros. "
-                       "Contra los univariantes, LR = %.4g (gl %d, p = %.4f). La diagnosis, en «6».",
-                       v->iteraciones, v->logl, v->npar, v->lr, v->lr_df, v->lr_p );
+                       "%s, LR = %.4g (gl %d, p = %.4f). La diagnosis, en «6».",
+                       v->iteraciones, v->logl, v->npar,
+                       v->lr_sin_cruzados ? "Contra el mismo modelo sin cruzados" : "Contra los univariantes",
+                       v->lr, v->lr_df, v->lr_p );
     else
         sim_veredicto( E->ver_fin, SIM_VERDE, "Estimado: logL = %.6f, %d parámetros.", v->logl, v->npar );
 }

@@ -1,0 +1,52 @@
+# abiertos.txt -- las propiedades que HOY no se cumplen, con su parte.
+# Una linea por incumplimiento, con la clave que imprime rutas.sh.
+# Mientras este aqui, el incumplimiento se anota como ABIERTO y no cuenta
+# como fallo. Si deja de incumplirse, rutas.sh falla hasta que se quite de
+# aqui: la lista no puede quedarse vieja.
+#
+#
+# --- golden.txt ---
+#
+# La siembra del MA. Con MA y factores casi comunes (VARMA(1,1) y (2,1) de
+# IPC3, PSW y el traspaso del WTI; los simulados sobreajustados) no hay
+# maximo interior o hay varios: cada camino y cada arranque acaba en un
+# punto, casi siempre en el muro de invertibilidad. Ningun arranque del
+# motor siembra el MA. Es el banco de pruebas de la forma echelon.
+arranques:IPC3-U-p1q1
+arranques:IPC3-V-p1q1
+escalera:IPC3-p1q1
+arranques:IPC3-U-p2q1
+arranques:IPC3-V-p2q1
+escalera:IPC3-p2q1
+arranques:PSW-U-p1q1
+arranques:PSW-V-p1q1
+escalera:PSW-p1q1
+arranques:PSW-U-p2q1
+arranques:PSW-V-p2q1
+escalera:PSW-p2q1
+arranques:WTIES-U-p1q1
+arranques:WTIES-V-p1q1
+escalera:WTIES-p1q1
+arranques:Svarma11-U-p2q1
+arranques:Svarma11-V-p2q1
+escalera:Svarma11-p2q1
+# el VARMA(1,1) trivariante VERDADERO: cero converge al optimo y ols queda
+# 3,3 puntos por debajo, en el muro.
+arranques:S3varma11-U-p1q1
+arranques:S3varma11-V-p1q1
+escalera:S3varma11-p1q1
+#
+# --- casos.txt, la ruta V por la puerta ---
+#
+# El VARMA(1,1) de los sistemas con GS2 y GS3: cero y ols acaban en puntos
+# distintos, tres de los cuatro en el muro de invertibilidad (GS2: cero
+# -1779,75, ols -1781,47; GS3: cero -1787,94, ols -1788,65). Es la misma
+# siembra del MA de arriba. En estos casos se vio que el porte no acababa
+# donde el C; no era el muro: el porte invertia el MA(1) propio fuera de la
+# region invertible (la regla del cast de fue), que este motor no hace, y
+# ordenaba los parametros y calculaba la siembra ols con otra aritmetica
+# (drvarma-python BUG-0030). Corregido el porte, los 64 casos monetarios
+# (4 sistemas, 2 rutas, 4 ordenes, 2 arranques) dan la misma verosimilitud
+# al sexto decimal y las mismas iteraciones que esta referencia.
+arranques:GS2-Vg-p1q1
+arranques:GS3-Vg-p1q1

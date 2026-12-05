@@ -387,8 +387,8 @@ if ( freq > 1 || boxlam >= 0.0 ){
           fprintf( outputv, " +----------------------------------------------------------------------------+\n" );
           fprintf( outputv, " |       |       LEVEL        |              VARIATION              |         |\n" );
           fprintf( outputv, " | DATE  +--------------------+-------------------------------------+   ERR   |\n" );
-          fprintf( outputv, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n" );
-          fprintf( outputv, " |       |           |        |  /MONT  |        |         |        |         |\n" );
+          fprintf( outputv, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n" );
+          fprintf( outputv, " |       |           |        | /MONTH  |        |         |        |         |\n" );
           fprintf( outputv, " +----------------------------------------------------------------------------+\n" );
 
        for ( i = nobs - L; i <= nobs; i++ )   /* Print data and errors:     */
@@ -499,10 +499,10 @@ const char *unit = ( boxlam == 0 ) ? "($\\%$)" : " ";
    fprintf( prevputv,"\\multicolumn{4}{c}{} & \\multicolumn{1}{|c|}{}\\vspace{-.10in}\\\\ \\cline{2-7} \n");
    fprintf( prevputv,"\\multicolumn{1}{|c|}{ } &\\multicolumn{1}{c|}{ } & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{}     & \\multicolumn{1}{c|}{} & \\multicolumn{1}{c|}{}  & \\multicolumn{1}{c|}{}  \\vspace{-.05in}\\\\  \n");
 
-/*   fprintf( prevputv,"\\multicolumn{1}{|c|}{FECHA } &\\multicolumn{1}{c|}{ VALOR} & \\multicolumn{1}{c|}{DT} & \\multicolumn{1}{c|}{MENS} & \\multicolumn{1}{c|}{DT}     & \\multicolumn{1}{c|}{ANUAL} & \\multicolumn{1}{c|}{DT}  & \\multicolumn{1}{c|}{ERR}\\\\  \n"); */
+/*   fprintf( prevputv,"\\multicolumn{1}{|c|}{FECHA } &\\multicolumn{1}{c|}{ VALOR} & \\multicolumn{1}{c|}{DT} & \\multicolumn{1}{c|}{MENS} & \\multicolumn{1}{c|}{DT}     & \\multicolumn{1}{c|}{ANNUAL} & \\multicolumn{1}{c|}{DT}  & \\multicolumn{1}{c|}{ERR}\\\\  \n"); */
 
-   if (freq==12)fprintf( prevputv,"\\multicolumn{1}{|c|}{DATE } &\\multicolumn{1}{c|}{ VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{MONT} & \\multicolumn{1}{c|}{Std}     & \\multicolumn{1}{c|}{ANUAL} & \\multicolumn{1}{c|}{Std}  & \\multicolumn{1}{c|}{ERR}\\\\  \n"); 
-   if (freq==4) fprintf( prevputv,"\\multicolumn{1}{|c|}{DATE } &\\multicolumn{1}{c|}{ VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{QUART} & \\multicolumn{1}{c|}{Std}     & \\multicolumn{1}{c|}{ANUAL} & \\multicolumn{1}{c|}{Std}  & \\multicolumn{1}{c|}{ERR}\\\\  \n");
+   if (freq==12)fprintf( prevputv,"\\multicolumn{1}{|c|}{DATE } &\\multicolumn{1}{c|}{ VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{MONT} & \\multicolumn{1}{c|}{Std}     & \\multicolumn{1}{c|}{ANNUAL} & \\multicolumn{1}{c|}{Std}  & \\multicolumn{1}{c|}{ERR}\\\\  \n"); 
+   if (freq==4) fprintf( prevputv,"\\multicolumn{1}{|c|}{DATE } &\\multicolumn{1}{c|}{ VALUE} & \\multicolumn{1}{c|}{Std} & \\multicolumn{1}{c|}{QUART} & \\multicolumn{1}{c|}{Std}     & \\multicolumn{1}{c|}{ANNUAL} & \\multicolumn{1}{c|}{Std}  & \\multicolumn{1}{c|}{ERR}\\\\  \n");
 
    fprintf( prevputv,"\\multicolumn{1}{|c|}{ }      & \\multicolumn{1}{c|}{  }    & \\multicolumn{1}{c|}{%s}&  \\multicolumn{1}{c|}{%s  }  & \\multicolumn{1}{c|}{%s} & \\multicolumn{1}{c|}{%s }     & \\multicolumn{1}{c|}{ %s }  &  \\multicolumn{1}{c|}{ %s } \\\\  \n ", unit, unit, unit, unit, unit, unit );
    fprintf( prevputv,"\\hline \n \\\\");
@@ -643,7 +643,7 @@ a  = vector (0, L-1);
 
   fig = fp_forecast( y, y1, y2, a, L, pct * sqrt( sigma2 ) / refactor, freq,
                      Aper0, Asub0,
-                     ( boxlam == 0.0 ) ? "LRC anual (%)" : "Annual change" );
+                     ( boxlam == 0.0 ) ? "Annual LRC (%)" : "Annual change" );
   if ( fig != NULL && fd_write_eps( fig, name ) != 0 )
      fprintf( stderr, "Warning: %s was not written\n", name );
 

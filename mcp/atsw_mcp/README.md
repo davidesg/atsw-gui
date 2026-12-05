@@ -95,12 +95,15 @@ orden que arma sim_gui— y lib/outvarma. Primer paso del hito: la parte VARMA.
 | `guion_map` | las series, sus modelos y los casos | `atsw-cli proyecto ver` |
 | `load_pre` | el caso de SIM, con las series en el orden del sistema (el de Cholesky) | `atsw-cli proyecto caso-nuevo --motor drvarma` |
 | `run_gate` | N1, la puerta del diagonal, y las CCF de sus residuos par a par (N2) | `atsw-cli caso-puerta` |
-| `estimate` | N3/N4, un VARMA como corrida: `p`, `q`, `diagcov`, `links`, `zeros`, `from_run`; la LR, Hosking, JB y la tabla de drvarma | `atsw-cli caso-estima` |
+| `lag_order` | N2v/N3, VAR(1..pmax) por la ruta V, por MV exacta: la LR de cada paso, AIC, BIC; la diagonal aparte | `atsw-cli caso-ordenes` |
+| `identify_matrices` | N2v, las matrices de Tiao y Box (R_k, S_k, Φ_k y M(l)) por mínimos cuadrados (`-matrices`) | `atsw-cli caso-matrices` |
+| `identify_echelon` | N2v, los índices de Kronecker de la forma echelon (`-echelon search`, SC o HQ) | `atsw-cli caso-indices` |
+| `estimate` | N3/N4, un VARMA como corrida: `p`, `q`, `diagcov`, `links`, `zeros`, `from_run`; `route` (U o V), `indices` (la forma echelon), `start`; la LR (frente a las univariantes, o al mismo sin cruzados en la V y en echelon), el factor de fila, Hosking, JB y la tabla de drvarma | `atsw-cli caso-estima` |
 | `rank_test` | C1, el rango (drvec -lrtest): sin `B`, la asintótica (orientación); con `B`, el bootstrap aparte | `atsw-cli caso-rango [--bootstrap B --aparte]` |
 | `job_status`, `job_result` | el trabajo aparte, «CASO/rango»: cómo va, y su resultado final | `atsw-cli caso-rango --estado` |
 | `estimate_vec` | C2, el VEC de rango r, con su normalización; se niega sin bootstrap salvo `theory` | `atsw-cli caso-estima --r` |
 | `test_restriction` | C3, la exogeneidad débil de cada serie, por LR | `atsw-cli caso-exogeneidad` |
-| `simplify` | N4s, los cruzados con \|t\| < 1 a cero, una corrida hija y la LR contra la madre | `atsw-cli caso-simplifica` |
+| `simplify` | N4s, los cruzados (en la V y en echelon, también lo propio) con \|t\| < 1 a cero, una corrida hija por la misma ruta y la LR contra la madre | `atsw-cli caso-simplifica` |
 | `structure` | N4t, cada par a cero y cada orden triangular; si es una red, se ofrece MT (`pass_to_mt` solo si lo pide el analista) | `atsw-cli caso-estructura [--pasar-mt]` |
 | `open_case` | el caso en sim_gui | `sim_gui --caso` |
 

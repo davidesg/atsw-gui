@@ -59,6 +59,14 @@ y el nº de observaciones **efectivamente independientes** cae a `N/h`. A `h=24`
 **Lectura:** el **signo y el ratio** son fiables a todo horizonte; el **`p`** es fuerte
 a corto y frágil a largo. Por eso el script imprime `N_ef` junto a `N`.
 
+**Sin contraste por debajo de `N_ef = 5`** (decisión del analista, 2-dic-2026). Con `h`
+cerca de `N` la varianza HAC rectangular es cero por identidad (la suma de todas las
+autocovarianzas de una serie centrada es cero) y el estadístico se dispara: en un caso
+real (35 orígenes, `h = 18`) dio `DM = 8030` con `p = 0`. Tampoco hay contraste si la HAC
+no sale positiva; antes se caía a la varianza iid, que ignora el solape. En esos
+horizontes se da el `ratio` y nada más, y el veredicto sale solo de los contrastados.
+Lo aplican `lib/fcomp` (`FC_NEFF_MIN`), `forecast_compare.py` y janus (`N_EFF_MIN`).
+
 ## 3. Cómo se ejecuta con drtran (el how-to)
 
 **Paso 1 — el panel de errores por (origen, horizonte) de cada modelo**, con `drtran -C`:

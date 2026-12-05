@@ -52,7 +52,8 @@ async def corre(raiz: Path, w: Path) -> None:
             check("atsw-sis" in (ini.instructions or "") and len(ini.instructions) < 20_000,
                   "las instrucciones: de atsw-sis, en menos de 20 KB", str(len(ini.instructions or "")))
             ts = {t.name for t in (await s.list_tools()).tools}
-            check({"guion_map", "load_pre", "run_gate", "estimate", "open_case"} <= ts,
+            check({"guion_map", "load_pre", "run_gate", "estimate", "open_case", "lag_order",
+                   "identify_echelon", "identify_matrices"} <= ts,
                   "las herramientas, con los nombres de sima", str(sorted(ts)))
 
             async def t(nombre, **a):
@@ -76,10 +77,36 @@ async def corre(raiz: Path, w: Path) -> None:
                   "structure de un modelo triangular: es una red, y no pasa solo", res)
             res = await t("estimate", case="C1", reason="el VARMA(2,0)", p=2, q=0)
             res = await t("simplify", case="C1", run="c02")
-            check("C1/c03" in res and "contra c02" in res and "0.4761" in res,
+            check("C1/c03" in res and "contra c02" in res and "0.478" in res,   # 0.4761 con -start zero
                   "simplify: c03, hija de c02, con su LR", res)
             res = await t("structure", case="C1", run="c02")
             check("SIMULTÁNEO" in res, "structure del VARMA(2,0): simultáneo", res)
+            # LA RUTA V Y LA FORMA ECHELON (docs/ESTUDIO-ruta-v.md, fase 4)
+            res = await t("lag_order", case="C1", pmax=3)
+            check("-568.86" in res and "VAR(3)" in res and "la diagonal: la puerta" in res,
+                  "lag_order: VAR(1..3) por la V, con la diagonal aparte", res)
+            res = await t("identify_matrices", case="C1")
+            check("66.59" in res and "el último l significativo es 1" in res and "C1_matrices.out" in res,
+                  "identify_matrices: M(1) = 66.59 y por M(l), l = 1", res)
+            res = await t("identify_matrices", case="C1", lags=30)
+            check("de 1 a 24" in res, "identify_matrices lags=30: dice el rango", res)
+            res = await t("identify_echelon", case="C1")
+            check("Elegidos por SC: 3,1" in res, "identify_echelon: SC elige 3,1", res)
+            res = await t("estimate", case="C1", reason="el VAR(2) por la V", p=2, q=0, route="V")
+            check("C1/c04" in res and "ruta V" in res and "-568.855547" in res and "sin cruzados" in res,
+                  "estimate route=V: c04, la logL de la fase 2 y la LR sin cruzados", res)
+            res = await t("simplify", case="C1", run="c04")
+            check("C1/c05" in res and "ruta V" in res and "contra c04" in res,
+                  "simplify por la V: c05, y sigue por la V", res)
+            res = await t("estimate", case="C1", reason="la forma echelon 1,0", indices="1,0")
+            check("C1/c06" in res and "forma echelon" in res and "AR0[MINK<-MUSKRAT]" in res,
+                  "estimate indices: c06, la forma echelon con el AR0", res)
+            res = await t("estimate", case="C1", reason="mal", indices="1,0", links="MINK<-MUSKRAT")
+            check(res.startswith("No se pudo") and "índices" in res, "estimate indices con links: no", res)
+            res = await t("estimate", case="C1", reason="mal", p=1, q=0, route="W")
+            check(res.startswith("No se pudo"), "estimate route=W: no", res)
+            res = await t("structure", case="C1", run="c06")
+            check(res.startswith("No se pudo") and "forma echelon" in res, "structure de una forma echelon: no", res)
             res = await t("estimate", case="C1", reason="mal", p=1, q=0, links="MINK-MUSKRAT")
             check(res.startswith("No se pudo") and "A<-B" in res,
                   "estimate con un enlace mal escrito: lo dice", res)

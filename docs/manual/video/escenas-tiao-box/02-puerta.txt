@@ -1,0 +1,47 @@
+#! sim_gui --proyecto @EJEMPLOS@/tiao_box/proyecto.yaml --caso C1
+# La puerta, la identificacion por la ruta V (las matrices y la tabla de
+# ordenes), el VAR(6), «¿Es una red?» y simplificar.
+# limite 900
+ventana sim_gui
+tamano 1100 760
+rotulo sim_gui, el programa de los sistemas. Primero, la puerta.
+pestana 2 · Puerta
+boton Pasar la puerta
+rotulo El sistema diagonal tiene que reproducir los dos modelos univariantes. Si no, no se sigue.
+aguarda PUERTA SUPERADA | 120
+rotulo Pasa. La ruta V parte de los mismos univariantes y de la misma puerta.
+pestana 3 · Identificación
+boton Ruta V: el vector (Tiao y Box)
+rotulo En la identificación, la ruta V: el vector entero, como Tiao y Box. Las matrices, hasta el retardo 12. || En la identificación, la ruta V: el vector entero, como Tiao y Box. Las matrices, hasta el retardo doce.
+numero 1 | 12
+boton Calcular las matrices
+aguarda último l significativo | 120
+rotulo Por cada retardo, los signos de las correlaciones R, de las parciales S y de la autorregresión por pasos. Más y menos: fuera de dos errores estándar. || Por cada retardo, los signos de las correlaciones erre, de las parciales ese, y de la autorregresión por pasos. Más y menos: fuera de dos errores estándar.
+rotulo M(l) contrasta cada paso de la autorregresión: 1644, 662, 31, 22... El último significativo es el 6, y después ninguno. Es su tabla 12. || Eme de ele contrasta cada paso de la autorregresión: mil seiscientos, seiscientos, treinta, veintidós... El último significativo es el seis, y después ninguno. Es su tabla doce.
+rotulo Esto es mínimos cuadrados, una guía. El orden se contrasta por máxima verosimilitud exacta.
+numero 2 | 7
+boton Tabla de órdenes
+aguarda Por la LR | 300
+muestra El orden del VAR
+rotulo Del VAR(1) al VAR(7), cada uno contra el anterior. La LR lleva al VAR(6), y el AIC también. || Del VAR uno al VAR siete, cada uno contra el anterior. La LR lleva al VAR seis, y el AIC también.
+rotulo «parado»: el optimizador se paró sin el criterio estricto. El VAR(6) converge. || Parado: el optimizador se paró sin el criterio estricto. El VAR seis converge.
+boton Al modelo: VAR(p) por la ruta V
+espera 1000
+rotulo Al modelo: un VAR(6) por la ruta V. Lo propio de cada serie es un AR(6) libre. || Al modelo: un VAR seis por la ruta V. Lo propio de cada serie es un AR seis libre.
+pestana 5 · Estimación
+boton Estimar
+aguarda Convergió | 300
+rotulo Converge. Contra el mismo modelo sin términos cruzados, la LR es enorme: las dos series se mueven juntas.
+pestana 6 · Diagnosis
+pestana Estructura
+rotulo ¿Quién mueve a quién? «¿Es una red?» quita cada serie de la ecuación de la otra, y lo contrasta. || ¿Quién mueve a quién? Es una red quita cada serie de la ecuación de la otra, y lo contrasta.
+boton ¿Es una red?
+aguarda ES UNA RED | 300
+rotulo El CO2 no entra en la ecuación del gas: no hay retroalimentación. El gas sí entra en la del CO2. Es una función de transferencia. || El CO dos no entra en la ecuación del gas: no hay retroalimentación. El gas sí entra en la del CO dos. Es una función de transferencia.
+rotulo Y nadie le dijo al método cuál era la entrada. Lo encuentra solo, como en Tiao y Box.
+boton Simplificar (|t| < 1)
+rotulo Simplificar: los coeficientes con |t| < 1, a cero, y la LR contra el VAR(6). || Simplificar: los coeficientes con te menor que uno, a cero, y la LR contra el VAR seis.
+aguarda se sostienen | 300
+rotulo Nueve ceros, y se sostienen. Entre ellos, los dos primeros retardos del gas en la ecuación del CO2: el retardo de tres periodos de Box y Jenkins. || Nueve ceros, y se sostienen. Entre ellos, los dos primeros retardos del gas en la ecuación del CO dos: el retardo de tres periodos de Box y Jenkins.
+rotulo -
+salir

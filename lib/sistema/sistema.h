@@ -43,6 +43,8 @@ typedef struct {
    char   ar[64], ma[64];      /* los ordenes, legibles: "6", "1·12", "-"  */
    int    ndet;                /* variables deterministas                  */
    int    media;               /* lleva media                              */
+   int    factor_fila;         /* factores anuales o de frecuencia fija: en
+                                  la V y en E multiplican la fila entera   */
 } SisSerie;
 
 typedef struct {
@@ -131,6 +133,24 @@ typedef struct {
    int           lik;                         /* 0 elf (defecto), 1 shea, 2 both */
    char          zero[2048];                  /* -zero: «AR1[A<-B],MA2[B<-A]», o "" */
 
+   /* LA RUTA (docs/ESTUDIO-ruta-v.md §4.1). Las tres pasan por la misma
+    * puerta con los mismos .pre; cambia que es lo propio de cada serie:
+    *   SIS_RUTA_U  su ARMA univariante en la diagonal, y se anade la relacion
+    *   SIS_RUTA_V  -route v (Tiao y Box): un AR(p)/MA(q) libre, toda la
+    *               matriz; sus factores estacionales multiplican la fila
+    *   SIS_RUTA_E  -echelon i1,i2,... (la forma echelon, por la V): fila r
+    *               con su AR(n_r)/MA(n_r), y los indices dicen que cruzados
+    *               hay. p y q no cuentan (el motor recibe 0 0); -links no
+    *               vale. indices[] va en el orden de las series.
+    * En la V y en E la LR es contra el mismo modelo sin cruzados y -zero
+    * admite lo propio, «phi_X[B^k]» y «theta_X[B^k]». -fixarma, solo en U. */
+   int           ruta;
+   int           indices[SIS_MAX_SER];
+   int           arranque;                    /* SIS_ARRANQUE_*            */
+   int           factortest;                  /* -factortest (V y E)       */
+   char          det[256];                    /* -det: «interv», ... o ""  */
+   int           detbase;                     /* 0 el del motor, 1 file, 2 gate */
+
    /* LA CLASE (S10c): VARMA en diferencias con drvarma, o VEC con drvec. En
     * el VEC p y q son los del VARMA sobre las series EN NIVELES (p >= 1), y
     * lo de arriba de enlaces, Sigma y opciones no se usa.               */
@@ -145,6 +165,59 @@ typedef struct {
 
 #define SIS_VARMA 0
 #define SIS_VEC   1
+
+#define SIS_RUTA_U 0
+#define SIS_RUTA_V 1
+#define SIS_RUTA_E 2
+
+#define SIS_ARRANQUE_MOTOR   0     /* sin -start: el del motor               */
+#define SIS_ARRANQUE_CERO    1
+#define SIS_ARRANQUE_OLS     2
+#define SIS_ARRANQUE_ECHELON 3     /* solo con la forma echelon              */
+
+/* Alguna serie lleva factores anuales o de frecuencia fija: en la V y en E
+ * el factor de fila es una restriccion, y se contrasta (-factortest), como
+ * en sima. 1 o 0.                                                        */
+int  sis_hay_factor_fila( const Sistema *s );
+
+/* La letra de la ruta, 'U', 'V' o 'E', y al reves (-1 si no es ninguna). */
+char sis_ruta_letra( int ruta );
+int  sis_ruta_de_letra( char c );
+
+/* Los indices como los lee drvarma, «1,0,2». Devuelve la longitud.       */
+int  sis_indices_texto( const SisModelo *mo, int m, char *out, size_t n );
+
+/* LA IDENTIFICACION POR LA RUTA V (docs/ESTUDIO-ruta-v.md §4.4, fase 3).
+ *
+ * El modelo de una fila de la tabla de ordenes: el VAR(p) por la V, con
+ * todos los pares y Sigma completa, y el arranque del motor.            */
+void sis_modelo_orden_v( SisModelo *mo, int m, int p );
+
+/* La orden de la busqueda de indices de la forma echelon:
+ * «A.pre B.pre ... 0 0 -echelon search -nmax N -criterion SC -o SALIDA».
+ * criterio, «SC» o «HQ» (NULL o "" es el del motor, SC). Como
+ * sis_orden_modelo: argv apunta a s, buf y salida; devuelve cuantos o -1. */
+int  sis_orden_busqueda( const Sistema *s, int nmax, const char *criterio,
+                         const char *salida, char *buf, size_t nbuf,
+                         const char **argv, int max );
+
+/* La identificacion por matrices (Jenkins y Alavi; Tiao y Box):
+ * «A.pre B.pre ... 0 0 -matrices [K] -o SALIDA». K <= 0, el del motor
+ * (max(6, la frecuencia)). Como sis_orden_busqueda.                     */
+int  sis_orden_matrices( const Sistema *s, int K, const char *salida,
+                         char *buf, size_t nbuf, const char **argv, int max );
+
+/* EL MODELO DE UNA CORRIDA, leido de su .out (lib/outvarma): p, q, la
+ * ruta y los indices, Sigma, los enlaces, los deterministas, el ARMA fijo y
+ * los ceros. Lo que el .out no dice (-m, -hessian, -lik, el arranque) se
+ * queda como estaba en mo. varmaout es un VarmaOut (lib/outvarma); va como
+ * puntero opaco para no obligar a quien no lo usa a incluir outvarma.h. */
+void sis_modelo_de_out( const Sistema *s, SisModelo *mo, const void *varmaout );
+
+/* El modelo de la VARA de medir (N5): los univariantes en diagonal, por la
+ * ruta U, sin cruzados, ceros ni opciones de la V. La previsión lo usa en
+ * su tercer paso, sea cual sea la ruta del modelo.                       */
+void sis_modelo_vara( const SisModelo *mo, SisModelo *vara );
 
 /* El VEC: cuantas series hay en Y1 (tienen que ser r), las de por omision
  * (las r ultimas del sistema), y la normalizacion por nombre: «LRM» o
@@ -190,23 +263,31 @@ int  sis_enlaces_de_texto( const Sistema *s, SisModelo *mo, const char *txt );
  * Es lo que trae a SIM y no a MT.                                       */
 int  sis_retroalimenta( const SisModelo *mo, int m );
 
-/* Los parametros CRUZADOS que se van a estimar: (p + q) por enlace, y los
- * de Sigma fuera de la diagonal si es completa.                         */
+/* Los parametros CRUZADOS que se van a estimar: (p + q) por enlace (en la
+ * forma echelon, los que dejan los indices, AR0 incluidos), y los de Sigma
+ * fuera de la diagonal si es completa.                                  */
 int  sis_parametros_cruzados( const SisModelo *mo, int m );
 
 /* La orden del modelo:
- *   A.pre B.pre ... p q [-diagcov] [-links L] [-redet] [-fixarma] [-m 2]
- *   [-hessian bfgs] [-lik shea|both] -o SALIDA
- * argv apunta a cadenas de s, de salida y de buf (que guarda p, q y los
- * enlaces y tiene que vivir lo que argv); devuelve cuantos, -1 si no
- * caben.                                                                */
+ *   A.pre B.pre ... p q [-route v | -echelon I] [-diagcov] [-links L]
+ *   [-redet] [-fixarma] [-m 2] [-hessian bfgs] [-zero Z] [-lik shea|both]
+ *   [-start S] [-det D] [-detbase B] [-factortest] -o SALIDA
+ * En la forma echelon p y q van a 0 y no hay -links; en la V y en E no hay
+ * -fixarma. argv apunta a cadenas de s, de salida y de buf (que guarda p,
+ * q, los enlaces, los indices y los ceros y tiene que vivir lo que argv);
+ * devuelve cuantos, -1 si no caben.                                     */
 int  sis_orden_modelo( const Sistema *s, const SisModelo *mo, const char *salida,
                        char *buf, size_t nbuf, const char **argv, int max );
 
-/* -zero solo lleva los coeficientes que el modelo tiene: su retardo dentro de
- * p o q y su par enlazado (drvarma rechaza los demas). sis_orden_modelo lo
- * filtra asi; esta es la misma cuenta, para quien quiera la lista. Devuelve
- * cuantos quedan.                                                       */
+/* -zero solo lleva los coeficientes que el modelo tiene (drvarma rechaza los
+ * demas):
+ *   cruzados   «AR1[A<-B]», «MA2[B<-A]»: en U y V, su retardo dentro de p o
+ *              q y su par enlazado; en E, en las posiciones que dejan los
+ *              indices (AR0 no se puede fijar a cero)
+ *   propios    «phi_X[B^k]», «theta_X[B^k]»: solo en V (k <= p o q) y en E
+ *              (k <= el indice de X)
+ * sis_orden_modelo lo filtra asi; esta es la misma cuenta, para quien
+ * quiera la lista. Devuelve cuantos quedan.                             */
 int  sis_ceros_validos( const Sistema *s, const SisModelo *mo, char *out, size_t n );
 
 /* ------------------------------------------------------------------------ */

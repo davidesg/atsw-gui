@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "outvarma.h"
 
@@ -127,7 +128,15 @@ static const char *lee_puerta( const char *p, VarmaOut *v )
       p = q;
       if ( empieza( s, "GATE:" ) ) { g->pasa = strstr( s, "PASSED" ) != NULL; break; }
       if ( empieza( s, "SUM " ) )            { sscanf( s + 3, "%lf", &g->suma ); continue; }
-      if ( empieza( s, "joint diagonal" ) )  { sscanf( s + 14, "%lf", &g->conjunta ); continue; }
+      if ( empieza( s, "joint diagonal" ) ) {
+         if ( strstr( s, "not evaluated" ) ) {          /* drvarma BUG-0009 */
+            g->no_evaluada = 1;
+            g->conjunta = g->diferencia = NAN;
+         } else
+            sscanf( s + 14, "%lf", &g->conjunta );
+         continue;
+      }
+      if ( empieza( s, "MA on the wall" ) ) { copia( g->pared, sizeof g->pared, sb( s + 14 ) ); continue; }
       if ( empieza( s, "difference" ) )      { sscanf( s + 10, "%lf", &g->diferencia ); continue; }
       if ( empieza( s, "series " ) ) continue;
       if ( sscanf( s, "%63s %lf %lf %lf", nom, &a, &b, &c ) == 4 && g->ns < OV_MAX_SER ) {
@@ -184,13 +193,215 @@ static const char *lee_params( const char *p, VarmaOut *v )
       }
       if ( empieza( s, "Parameter" ) || empieza( s, "Number of parameters" ) ) continue;
       if ( vacia( s ) ) break;
-      n = sscanf( s, "%63s %lf %lf %lf %lf", nom, &e, &se, &t, &pv );
+      {
+         /* El nombre llega hasta el primer blanco que no este dentro de
+          * corchetes. Un determinista estimado se llama «w0_IPC[step 8
+          * 1990]», con blancos dentro; «log(Q[WTI]/Q[IPC])» abre dos.   */
+         const char *f = s;
+         int dentro = 0;
+         size_t k;
+         for ( ; *f && ( dentro || ( *f != ' ' && *f != '\t' ) ); f++ ) {
+            if ( *f == '[' ) dentro++;
+            else if ( *f == ']' && dentro ) dentro--;
+         }
+         k = (size_t)( f - s );
+         if ( k >= sizeof nom ) k = sizeof nom - 1;
+         memcpy( nom, s, k );
+         nom[k] = 0;
+         n = 1 + sscanf( f, "%lf %lf %lf %lf", &e, &se, &t, &pv );
+      }
       if ( n >= 2 && v->npar < OV_MAX_PAR ) {
          OvParam *x = &v->par[v->npar++];
          copia( x->nombre, sizeof x->nombre, nom );
          x->est = e;
          x->tiene_se = n == 5;
          if ( n == 5 ) { x->se = se; x->t = t; x->p = pv; }
+      }
+   }
+   return p;
+}
+
+int ov_lee_indices( const char *txt, int *ind, int max )
+{
+   int n = 0;
+   char *fin;
+
+   if ( !txt ) return 0;
+   while ( n < max ) {
+      long k = strtol( txt, &fin, 10 );
+      if ( fin == txt || k < 0 ) break;
+      ind[n++] = (int) k;
+      txt = fin;
+      if ( *txt != ',' ) break;
+      txt++;
+   }
+   return n;
+}
+
+static int es_raya( const char *l )
+{
+   return empieza( sb( l ), "=====" );
+}
+
+/* El bloque de la ruta V o de la forma echelon, tras su titulo: el texto,
+ * la raya, la tabla de las series y las notas, hasta la linea en blanco.
+ * Cada nota «Note: ...» sigue en lineas sangradas; se juntan en una.     */
+static const char *lee_bloque_ruta( const char *p, VarmaOut *v )
+{
+   char l[1024];
+   const char *q;
+   int tras_raya = 0, en_nota = 0;
+
+   while ( ( q = linea( p, l, sizeof l ) ) ) {
+      const char *s = sb( l );
+      if ( !tras_raya ) { p = q; if ( es_raya( l ) ) tras_raya = 1; continue; }
+      if ( vacia( s ) || es_raya( l ) ) break;
+      p = q;
+      if ( empieza( s, "Note:" ) && v->nnotas_ruta < OV_MAX_NOTAS ) {
+         copia( v->notas_ruta[v->nnotas_ruta++], sizeof v->notas_ruta[0], sb( s + 5 ) );
+         en_nota = 1;
+      } else if ( en_nota && l[0] == ' ' && ( l[1] == ' ' ) && s - l > 4 ) {
+         char *n = v->notas_ruta[v->nnotas_ruta - 1];
+         size_t k = strlen( n );
+         snprintf( n + k, sizeof v->notas_ruta[0] - k, " %s", s );
+      } else
+         en_nota = 0;
+   }
+   return p;
+}
+
+/* El factor de fila (-factortest), tras su titulo. */
+static const char *lee_factor( const char *p, VarmaOut *v )
+{
+   char l[1024];
+   const char *q;
+   int tras_raya = 0;
+
+   v->factor = 1;
+   while ( ( q = linea( p, l, sizeof l ) ) ) {
+      const char *s = sb( l );
+      if ( !tras_raya ) { p = q; if ( es_raya( l ) ) tras_raya = 1; continue; }
+      if ( vacia( s ) || es_raya( l ) ) break;
+      p = q;
+      if ( empieza( s, "No series has" ) ) v->factor = 2;
+      else if ( empieza( s, "with the row factor" ) )
+         sscanf( s, "with the row factor logL %lf %d", &v->factor_logl_con, &v->factor_npar_con );
+      else if ( empieza( s, "without it" ) )
+         sscanf( s, "without it logL %lf %d", &v->factor_logl_sin, &v->factor_npar_sin );
+      else if ( empieza( s, "row factor: LR = " ) )
+         sscanf( s, "row factor: LR = %lf df = %d p-value = %lf",
+                 &v->factor_lr, &v->factor_df, &v->factor_p );
+      else if ( strstr( s, "lower bound" ) ) v->factor_cota = 1;
+   }
+   return p;
+}
+
+/* La busqueda de indices (-echelon search), tras su titulo, hasta la linea
+ * de la eleccion.                                                        */
+static const char *lee_busqueda( const char *p, VarmaOut *v )
+{
+   char l[1024];
+   const char *q, *x;
+
+   v->busqueda = 1;
+   while ( ( q = linea( p, l, sizeof l ) ) ) {
+      const char *s = sb( l );
+      OvCand c;
+      p = q;
+      if ( empieza( s, "Stage I: a long VAR(" ) ) {
+         sscanf( s, "Stage I: a long VAR(%d)", &v->busqueda_var );
+         continue;
+      }
+      if ( ( x = strstr( s, "on the same " ) ) ) {
+         sscanf( x, "on the same %d observations", &v->busqueda_obs );
+         continue;
+      }
+      if ( empieza( s, "Chosen by " ) ) {
+         char a[4] = "", e[48] = "", b[4] = "", o[48] = "";
+         if ( sscanf( s, "Chosen by %3[A-Z]: %47s (by %3[A-Z]: %47[^)])", a, e, b, o ) >= 2 ) {
+            copia( v->criterio_busqueda, sizeof v->criterio_busqueda, a );
+            copia( v->elegido, sizeof v->elegido, e );
+            copia( v->otro_criterio, sizeof v->otro_criterio, b );
+            copia( v->otro, sizeof v->otro, sb( o ) );
+         }
+         break;
+      }
+      memset( &c, 0, sizeof c );
+      if ( *s >= '0' && *s <= '9' && v->ncand < OV_MAX_CAND &&
+           sscanf( s, "%47s %d %lf %lf %lf", c.indices, &c.dim, &c.logdet, &c.hq, &c.sc ) == 5 )
+         v->cand[v->ncand++] = c;
+   }
+   return p;
+}
+
+/* La identificacion por matrices (-matrices), tras su titulo, hasta «These
+ * are identifications». Las filas: «R 1 A v v s s», «S(1) 2 B v v s s»,
+ * «P 1 A v v t t s s», «M 1 M df p aic d d».                            */
+static const char *lee_matrices( const char *p, VarmaOut *v )
+{
+   OvMatrices *x = &v->mat;
+   char l[1024];
+   const char *q;
+
+   x->hay = 1;
+   while ( ( q = linea( p, l, sizeof l ) ) ) {
+      const char *s = sb( l );
+      char tag[8], nom[OV_NOMBRE], *tok[3 * OV_MAX_SER + 8], buf[1024];
+      int  nt = 0, k, i, j, m;
+
+      p = q;
+      if ( empieza( s, "These are identifications" ) ) break;
+      if ( sscanf( s, "On the stationary series of the gate, w_t, %d observations, %d lags", &x->n, &x->K ) == 2 )
+         continue;
+      if ( empieza( s, "Series, in order:" ) ) {
+         char *t;
+         copia( buf, sizeof buf, s + 17 );
+         for ( t = strtok( buf, " " ); t && x->m < OV_MAX_SER; t = strtok( NULL, " " ) )
+            copia( x->noms[x->m++], OV_NOMBRE, t );
+         continue;
+      }
+      if ( strstr( s, "squares with a constant, on the same " ) ) {
+         sscanf( strstr( s, "on the same " ), "on the same %d observations", &x->T );
+         continue;
+      }
+      if ( empieza( s, "By M(l) at 5%, the last significant l: " ) ) {
+         x->p_ml = atoi( s + 39 );
+         continue;
+      }
+      m = x->m;
+      if ( m < 1 ) continue;
+      copia( buf, sizeof buf, s );
+      {
+         char *t;
+         for ( t = strtok( buf, " " ); t && nt < (int) ( sizeof tok / sizeof *tok ); t = strtok( NULL, " " ) ) tok[nt++] = t;
+      }
+      if ( nt < 3 ) continue;
+      copia( tag, sizeof tag, tok[0] );
+      k = atoi( tok[1] );
+      if ( k < 1 || k > OV_MAX_MLAG ) continue;
+      if ( !strcmp( tag, "M" ) && nt >= 5 ) {
+         x->M[k - 1] = atof( tok[2] ); x->df = atoi( tok[3] ); x->pM[k - 1] = atof( tok[4] );
+         if ( nt >= 6 ) x->aic[k - 1] = atof( tok[5] );
+         if ( k > x->nM ) x->nM = k;
+         continue;
+      }
+      copia( nom, sizeof nom, tok[2] );
+      for ( i = 0; i < m && strcmp( x->noms[i], nom ); i++ ) ;
+      if ( i == m ) continue;
+      {
+         char *dst = NULL;
+         int   off = !strcmp( tag, "P" ) ? 3 + 2 * m : 3 + m;     /* donde empiezan los simbolos */
+         if ( !strcmp( tag, "R" ) ) dst = x->r[k - 1];
+         else if ( !strcmp( tag, "S" ) ) dst = x->s[k - 1];
+         else if ( !strcmp( tag, "P" ) ) dst = x->ph[k - 1];
+         else if ( !strncmp( tag, "S(", 2 ) ) {
+            int qq = atoi( tag + 2 );
+            if ( qq >= 1 && qq <= OV_MAX_MQ ) { dst = x->sq[qq - 1][k - 1]; if ( qq > x->qmax ) x->qmax = qq; }
+         }
+         if ( !dst || nt < off + m ) continue;
+         for ( j = 0; j < m; j++ ) dst[i * m + j] = tok[off + j][0];
+         dst[m * m] = 0;
+         for ( j = 0; j < m * m; j++ ) if ( !dst[j] ) dst[j] = ' ';
       }
    }
    return p;
@@ -462,13 +673,54 @@ int ov_parse( const char *texto, VarmaOut *v )
 
       if ( strstr( l, "(ladder mode: .pre input)" ) ) { escalera = 1; continue; }
       if ( ( x = valor( l, "Model            " ) ) ) {
-         const char *c = strstr( x, "p=" );
-         if ( c ) sscanf( c, "p=%d q=%d", &v->p, &v->q );
+         /* Tres cabeceras: «VARMA with univariate diagonals; cross orders
+          * p=2 q=0» (ruta U), «VARMA(2,0), route V: ...» y «echelon form,
+          * Kronecker indices 1,0 (route V; ...)».                       */
+         const char *c;
+         if ( ( c = strstr( x, "Kronecker indices " ) ) ) {
+            int k;
+            v->ruta = 'E';
+            v->nindices = ov_lee_indices( c + 18, v->indices, OV_MAX_SER );
+            v->p = v->q = 0;
+            for ( k = 0; k < v->nindices; k++ )
+               if ( v->indices[k] > v->p ) v->p = v->q = v->indices[k];
+         } else if ( strstr( x, "route V" ) ) {
+            v->ruta = 'V';
+            sscanf( x, "VARMA(%d,%d)", &v->p, &v->q );
+         } else {
+            v->ruta = 'U';
+            if ( ( c = strstr( x, "p=" ) ) ) sscanf( c, "p=%d q=%d", &v->p, &v->q );
+         }
+         v->lr_sin_cruzados = v->ruta != 'U';
          continue;
       }
+      if ( ( x = valor( l, "Zero coefficients" ) ) ) { copia( v->ceros, sizeof v->ceros, x ); continue; }
       if ( ( x = valor( l, "Cross links      " ) ) ) { copia( v->enlaces, sizeof v->enlaces, x ); continue; }
       if ( ( x = valor( l, "Innovation cov.  " ) ) ) { v->sigma_diagonal = strstr( x, "diagonal" ) != NULL; continue; }
-      if ( ( x = valor( l, "Deterministics   " ) ) ) { v->det_reestimados = strstr( x, "re-estimated" ) != NULL; continue; }
+      if ( ( x = valor( l, "Deterministics   " ) ) ) {
+         v->det_reestimados = strstr( x, "re-estimated" ) != NULL;
+         copia( v->deterministas, sizeof v->deterministas, x );
+         continue;
+      }
+      if ( empieza( l, "Start of the cross terms:" ) ) {
+         copia( v->arranque, sizeof v->arranque, sb( l + 25 ) );
+         continue;
+      }
+      if ( empieza( s, "ROUTE V: THE VECTOR FIRST" ) || empieza( s, "THE ECHELON FORM" ) ) {
+         p = lee_bloque_ruta( p, v );
+         continue;
+      }
+      if ( empieza( s, "THE ROW FACTOR" ) )           { p = lee_factor( p, v ); continue; }
+      if ( empieza( s, "THE IDENTIFICATION BY MATRICES" ) ) { p = lee_matrices( p, v ); continue; }
+      if ( empieza( s, "THE ECHELON INDEX SEARCH" ) ) {
+         p = lee_busqueda( p, v );
+         v->ruta = 'E';
+         continue;
+      }
+      if ( empieza( s, "Cross dynamics against the same model without cross terms" ) ) {
+         v->lr_sin_cruzados = 1;
+         continue;
+      }
       if ( ( x = valor( l, "Univariate ARMA  " ) ) ) { v->arma_fijos = strstr( x, "fixed" ) != NULL; continue; }
       if ( ( x = valor( l, "Forecast horizon " ) ) ) { v->horizonte = atoi( x ); continue; }
       if ( ( x = valor( l, "Common window    " ) ) ) {
@@ -485,6 +737,13 @@ int ov_parse( const char *texto, VarmaOut *v )
       if ( empieza( s, "**** ESTIMATION FAILED:" ) || empieza( s, "**** univariate fit of" ) ) {
          v->fallo = 1;
          copia( v->fallo_msg, sizeof v->fallo_msg, s + 5 );
+         continue;
+      }
+      /* «ERROR: ...» en el .out: el motor no llego a estimar (BUG-0011 de
+         drvarma: el sistema diagonal que no se puede evaluar).          */
+      if ( empieza( s, "ERROR:" ) ) {
+         v->fallo = 1;
+         copia( v->fallo_msg, sizeof v->fallo_msg, s );
          continue;
       }
       if ( empieza( s, "ESTIMATED MODEL" ) ) {

@@ -1,6 +1,6 @@
 # Known bugs — drvarma (C)
 
-## BUG (CRITICAL) — seasonal adjustment uses the wrong phase when the series does not start at subperiod 1
+## BUG-0008 (CRITICAL) — seasonal adjustment uses the wrong phase when the series does not start at subperiod 1 (ARREGLADO)
 
 **Found:** 2026-07-28, while building the multiart MCP over the Python port and
 running the WTI → CPI pass-through exercise.
@@ -9,6 +9,8 @@ running the WTI → CPI pass-through exercise.
 **Caller affected:** `src/drvarma.c:356` — i.e. the main executable, not only the GUI.
 **Same defect in the Python port:** `drvarma/src/drvarma/deseason.py`
 (fixed there; see `drvarma/TODO.md` and `drvarma/tests/test_regression_bugs.py`).
+**Fixed:** 2026-11-28, with the rotation below, as in the port (drvarma-python
+BUG-0001, which recorded that the C still had it). Numbered BUG-0008 then.
 
 ### Symptom
 
@@ -101,6 +103,19 @@ the 12 subperiods in turn, and assert that the recovered dummies match the true
 pattern every time. The existing tests only ever exercise `start_sub = 1`, which is
 exactly the case that works. See
 `drvarma/tests/test_regression_bugs.py::test_deseason_recovers_known_pattern_at_any_start_sub`.
+
+### Validation (2026-11-28)
+
+`bugs/BUG-0008-repro/repro.py`: IPC_ES (log, d = 1, AR(1) with mean,
+2002-2019) with `-deseason force -forecast 12`, once from January (216
+observations) and once without the first one, from February (215). The
+monthly rate of the re-seasonalized forecast levels, 1/2020 to 12/2020:
+before the fix the February profile is the January one shifted by a month
+(largest gap 61 % of its range); after it they agree to 0.001 points. Exits 1
+while open, 0 when fixed.
+
+The battery's `-deseason` cases all start in January, where the rotation is
+the identity: their references do not move.
 
 ---
 
@@ -395,7 +410,7 @@ Its Hosking already uses k (`model.py`, `n_arma()`; the ladder counts the
 It must follow for the per-series Ljung-Box npar and for the Lutkepohl JB,
 or its byte-identical `.out` test against this binary will show these lines.
 
-## BUG-0001 — los .inp de `-split` no se leen si su cabecera es larga, y `split.o` guarda la versión vieja
+## BUG-0001 — los .inp de `-split` no se leen si su cabecera es larga, y `split.o` guarda la versión vieja (ARREGLADO)
 
 **Encontrado:** 2026-10-25, en la batería de la escalera
 (`tests/escalera/pruebas.sh`, 10c): «la escalera y la via .inp no llegan al
@@ -448,15 +463,17 @@ Siempre que `-split` reciba una ruta de origen larga, o que la versión sea
 lo bastante larga (árbol sucio, o más commits desde la etiqueta), de modo
 que la línea llegue a 89 caracteres.
 
-### Arreglo propuesto (no hecho)
+### Arreglo (2026-11-21)
 
 1. En fue no se toca nada (decisión del analista, 2026-10-25): el límite de
    88 caracteres por línea libre es parte del formato (fue BUG-0002).
-2. En `split.c:87`: no escribir texto de longitud libre en una línea que
-   fue lee con búfer fijo — sólo el nombre base del origen, y la versión en
-   una línea propia, o la línea recortada a menos de 89 caracteres.
-3. En `Makefile:141`: añadir `$(BUILD_DIR)/split.o` a los objetos que
-   dependen de `$(GIT_HASH_H)`.
+2. `split.c`: la línea lleva el nombre del origen sin su ruta, y va recortada
+   a 88 caracteres. Se arregla el escritor, no el formato.
+3. `Makefile`: `build/split.o` depende de `build/git_hash.h`, como
+   `drvarma.o` y `escalera.o`.
+
+El repro sale con 0: cabecera de 73 caracteres con la ruta corta y con la
+larga, y la escalera lee los ficheros.
 
 ### Reproducción
 
@@ -629,3 +646,230 @@ reglas. El porte (`drvarma-python` BUG-0025) se mueve a la vez.
 `bugs/BUG-0005-repro/repro.py` (con `NIVY.pre` y `NIVX.pre`, sintéticas). Sale
 con 1 mientras el mon% de la primera previsión sea cien veces el cambio del
 nivel. Con el arreglo sale con 0: −1.4577 donde decía −145.7721.
+
+## BUG-0006 — con `-start ols`, si el arranque de MCO no es admisible, la escalera dice que vuelve a cero y no vuelve (ARREGLADO)
+
+**Encontrado:** 2026-11-20, al revisar `-start ols` (#199, #200) con el horno
+de gas por la ruta V.
+**Dónde:** `src/escalera.c`, `start_ols()`. Evalúa el punto de MCO con
+`fit_run(&chk, 0)`; si elf no lo acepta, pone a cero los AR cruzados y las
+covarianzas de Q y **después** llama a `fit_free(&chk)`. `fit_free` cierra el
+ajuste con `shootx_esc(chk.x, …, lastx = 1)`, que empieza por
+`esc_unpack(chk.x)`: vuelve a escribir en el estado global el punto de MCO
+que se acababa de borrar.
+
+### Síntoma
+
+El `.out` dice `Start of the cross terms: zero (the ols start was not
+admissible)`, pero la estimación arranca del punto de MCO y falla:
+`Estimation error: AR nonstationary (code 3)`, rc 3. Con `-start zero` el
+mismo modelo llega a su óptimo.
+
+### Por qué importa
+
+En la ruta V el MCO del VAR(p) junto con los AR propios del ajuste diagonal
+puede no ser estacionario, así que es justo ahí donde la vuelta a cero hace
+falta. El porte (`drvarma-python`, `Ladder._take_start`) sí vuelve, con el mismo
+óptimo: el porte no tiene el defecto y no se toca. La homologación rota la
+recoge su BUG-0028 (`drvarma-python` #28), con el mismo caso como repro. Nadie en
+atsw-gui pasa todavía `-start` (sim_gui, atsw-cli), pero la ruta V lo usará.
+
+### Arreglo (2026-11-20)
+
+Liberar `chk` antes de reponer a cero: `fit_free(&chk)` justo después de
+`fit_run(&chk, 0)`. Cuando el punto se acepta no cambia nada (el
+desempaquetado escribe el mismo punto).
+
+### Reproducción
+
+`bugs/BUG-0006-repro/repro.py` (con `GAS_v.inp` y `CO2_v.inp`, las
+especificaciones de la ruta V del horno de gas, VAR(6)). Control: `-start
+zero`, logL −2638.762693. Sale con 1 mientras `-start ols` no llegue al
+mismo óptimo, con 0 cuando llegue y con 2 si el control no vale. Con el
+arreglo sale con 0: −2638.762693 desde los dos arranques, como el porte.
+
+## BUG-0007 — `-split -mean` siembra la media a cero, y con las series lejos de cero la escalera no llega al óptimo (ARREGLADO)
+
+**Encontrado:** 2026-11-20, en el estudio de las rutas U y V, al estimar el
+mismo VAR por el `.inp` original y por la escalera sobre los ficheros de
+`-split`.
+**Dónde:** `src/split.c`, `write_one()`: con `-mean` escribe
+`0.000000 1`, una media libre que arranca en cero.
+
+### Síntoma
+
+Un VAR(1) bivariante simulado con las series en torno a 100, en niveles
+(λ = 1, d = 0; con el factor 100, la serie estacionaria está en torno a
+10000):
+
+```
+el .inp original, NIVEL100 1 0 -mean          logL -3620.221
+la escalera sobre -split -mean -ar 1, 1 0     logL -3669.432
+```
+
+La puerta ajusta cada serie sola desde los valores del fichero. Con la media
+en 0 y el nivel en 10000, el optimizador no lleva la media hasta allí:
+absorbe el nivel con el AR propio (0,67 y 0,86, cerca de la raíz unitaria) y
+deja medias de −385 y +400. La puerta pasa —solo comprueba que el conjunto
+reproduce a los univariantes— y el VAR se estima sobre esa base.
+
+`init_varma`, el arranque del `.inp` original, siembra la media muestral. El
+mismo defecto y el mismo arreglo están en sima desde su entrada desde datos
+crudos (`raw._mean0`: «starting at 0 on a series in levels let the optimiser
+push the AR to a unit root to carry the level instead»).
+
+### Por qué importa
+
+`-split` es la migración del `.inp` multivariante a la escalera y la única
+forma de escribir en C las especificaciones de la ruta V. Sus ficheros dicen
+ser «el VARMA lleno del `.inp`», y con series en niveles no lo son. El porte
+(`drvarma.ladder.split`) escribe lo mismo.
+
+### Arreglo (2026-11-20)
+
+`-split -mean` escribe como semilla la media muestral de la serie
+estacionaria (`mean_seed` en `split.c`): la Box-Cox de fue por el factor, y
+las diferencias, como `init_varma` y como sima. Solo toca el escritor; el
+óptimo de los casos que ya llegaban no cambia (IPC3 VAR(1): el mismo bloque
+del modelo, byte a byte, que la vía `.inp`). El porte (`ladder.split`) se
+mueve en la rehomologación.
+
+### Reproducción
+
+`bugs/BUG-0007-repro/repro.py` (con `NIVEL100.inp`). Sale con 1 mientras la
+escalera quede por debajo del `.inp`, con 0 cuando coincidan y con 2 si el
+caso no vale. Con el arreglo sale con 0: −3620.221054 por los dos caminos.
+
+---
+
+## BUG-0009 — si el sistema diagonal no se puede evaluar, la puerta da «joint diagonal 0.000000» y culpa al cast; no dice que hay un MA propio en la pared (ARREGLADO)
+
+**Encontrado:** 2026-10-11 en el porte (drvarma-python BUG-0020, el estudio
+de los ajustes de la forma echelon); en el C, 2026-11-28, con el mismo caso.
+**Dónde:** `src/escalera.c`, la puerta ([3]).
+
+### Síntoma
+
+El sistema (2,2,1) del estudio echelon, réplica 45, con las
+especificaciones de la ruta V. El óptimo univariante de y2 acaba con un MA(2)
+de raíz inversa 0,99995: dentro de la tolerancia de `chekma`, así que pasa, y
+`elf` lo acepta solo. El sistema diagonal de las tres series, evaluado en
+esos óptimos, falla en `elf` (ifault 3, la Cholesky de `mtmp0`). La puerta
+decía:
+
+```
+  joint diagonal         0.000000
+  difference             1.26e+03
+  GATE: FAILED
+ERROR: the diagonal gate failed (difference 1.26e+03). The joint cast does
+       not reproduce the univariate models; ...
+```
+
+Un 0 que no es una verosimilitud y una diferencia del tamaño de la suma; y la
+causa a la vista, el MA de y2 en la pared, sin nombrar. El porte decía lo
+mismo con `nan`.
+
+### Arreglo (2026-11-28)
+
+Solo el informe, en los dos motores. Con `D.ifault` la puerta escribe
+«joint diagonal  not evaluated (motivo, código)» en vez del 0 y de la
+diferencia. Si además algún factor MA propio de los óptimos univariantes está
+en la pared (`own_ma_outside`, módulo ≥ 1 − `MA_WALL_TOL`), una nota y el
+ERROR lo nombran: «an own MA factor is on the invertibility wall: y2
+(1.0000). Reconsider that univariate model», y el bloque de la puerta
+lleva la línea «MA on the wall  y2 (1.0000)». `lib/outvarma` la lee
+(`no_evaluada`, `pared`; conjunta y diferencia quedan en NAN, no en 0), SIM
+la dice en su veredicto en vez de «LA PUERTA FALLA (diferencia 0)», y
+`atsw-cli` la lleva en su JSON. La causa numérica (por qué la
+Cholesky conjunta falla donde la de una serie no) no se toca: es `elf`, un
+motor probado, y un MA en la pared ya es un modelo que revisar.
+
+### Reproducción
+
+`bugs/BUG-0009-repro/repro.py` (con `y1.inp`, `y2.inp`, `y3.inp`). Sale con 1
+mientras la puerta no diga que el diagonal no se evaluó ni nombre el MA de y2,
+con 0 cuando lo dice. `lib/outvarma/run_test.sh` corre el mismo caso
+(`noeval.out`) y comprueba lo que lee.
+
+## BUG-0010 — `-deseason` estima y resta el patrón estacional en NIVELES, antes del log de Box-Cox (ARREGLADO)
+
+**Encontrado:** 2026-07-28 en el porte (drvarma-python BUG-0003, el ejercicio
+del pass-through del petróleo); arreglado allí el 2026-10-04 con la decisión
+del analista (el log primero, como art). En el C, 2026-11-28.
+**Dónde:** `src/drvarma.c` ([2], la lectura; la previsión y la previsión
+recursiva), `src/deseason.c`.
+
+### Síntoma
+
+El orden era d=1 → desestacionalización → log: los armónicos se estimaban
+sobre la diferencia de los niveles en bruto, las dummies se restaban de los
+niveles y se sumaban como cantidades fijas a la previsión en niveles. Un
+patrón multiplicativo solo es aditivo en logaritmos: en niveles su amplitud
+crece con la serie y una dummy por mes no puede seguirla. Además, con las
+dummies en niveles, la tasa anual de la previsión reestacionalizada no queda
+libre de ellas; en logs se cancelan exactamente.
+
+`bugs/BUG-0010-repro/repro.py`: una serie sintética con un patrón
+multiplicativo conocido (±3 %) sobre una tendencia del 1 % mensual (de 97 a
+852). Las tasas mensuales de la previsión reestacionalizada deben ser los
+cambios del patrón. Con el orden viejo el mayor error era el 37 % de su
+amplitud; con el nuevo, el 3 %.
+
+### Arreglo (2026-11-28)
+
+Box-Cox → d=1 → desestacionalización, como art y el porte. `drvarma.c`
+pasa la serie a la escala de Box-Cox (sin el factor de escala; rechaza un
+valor no positivo con λ ≠ 1 con el mismo error que la transformación), llama
+a `deseasonalize_raw` (que trabaja en la escala que se le dé), resta las
+dummies de la cola de `-estwin` en esa escala y devuelve la serie a niveles,
+así que el resto no cambia. La previsión, sus bandas y la previsión
+recursiva suman la dummy en la escala de Box-Cox y deshacen la
+transformación. Con λ = 1 la escala es x − 1 y no cambia nada.
+
+**Validación.** El repro sale con 0. En el banco cambian sus 11 casos con
+`-deseason` y ninguno más; la referencia se regenera a propósito. El porte
+con el motor compilado da, en los casos de muestra completa, la misma
+log-verosimilitud, las mismas estimaciones y las mismas iteraciones, y la
+misma previsión línea a línea. Los errores estándar fdhess difieren hasta un
+2,5 % en algún caso: es el redondeo de la regresión armónica (GSL frente a
+numpy, ~1e-15), que en ese caso mueve el fdhess lo mismo que una
+perturbación de los datos de 1e-13 (medido en el porte).
+
+**Queda aparte:** la decisión `auto` (qué serie se ajusta). El C usa la F de
+MCO; el porte, la F HAC de art (art BUG-0206). En los casos del banco
+deciden igual. Llevar la HAC al C es otro cambio.
+
+## BUG-0011 — por la ruta V, un cero propio puede dejar no estacionario el arranque de lo propio, y la escalera se para en el sistema diagonal (ARREGLADO)
+
+**Encontrado:** 2026-12-03, al preparar el ejemplo `tiao_box` (el horno de
+gas) para el vídeo «SIM 2»: simplificar el VAR(6) por la ruta V en
+atsw-cli. El porte hace lo mismo (`the diagonal system failed (ifault 3)`).
+**Dónde:** `src/escalera.c`, `v_sustituye` ([3b]) y el error de [4].
+
+### Síntoma
+
+Por la ruta V, lo propio arranca en los polinomios regulares del
+univariante si caben en p (en q), y los ceros propios (`-zero
+"phi_A[B^k]"`) se aplican a ese arranque. Lo que queda puede no ser
+estacionario. El CO2 del horno tiene un AR(5) en niveles; sin su término
+B^5, 1 − 2.117 + 1.325 + 0.125 − 0.400 = −0.066 < 0 en B = 1. El sistema
+diagonal de [4] no se puede evaluar en ese punto y la escalera sale con
+«ERROR: diagonal system failed: AR nonstationary», y solo en pantalla: el
+`.out` acaba tras el bloque de la ruta V y no dice nada. atsw-cli dio de
+alta la corrida como si hubiera estimado.
+
+`bugs/BUG-0011-repro/repro.py`: `GAS.pre CO2.pre 6 0 -route v -zero
+"phi_CO2[B^5]"`, con los `.pre` del ejemplo (hechos en art).
+
+### Arreglo (2026-12-03)
+
+Si, con sus ceros (y solo si se ha puesto alguno), el AR propio que arranca del univariante no es
+estacionario (o el MA no es invertible), lo propio arranca en cero, como
+cuando el univariante no cabe en p. El bloque de la ruta V lo dice en una
+nota por serie. Además, el error de [4] va también al `.out`.
+
+**Validación.** El repro sale con 0 (logL −2638.928626). La batería de la
+escalera (10i'') comprueba ese caso, la simplificación de los nueve ceros
+del VAR(6) del horno (logL −2641.868329: LR 6.21 con 9 gl contra el VAR(6),
+la de sima) y que sin ceros propios nada cambia. El porte, igual, con su
+BUG y la homologación al día.

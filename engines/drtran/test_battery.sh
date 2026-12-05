@@ -438,11 +438,20 @@ echo "   residuos de diagnóstico sin des-normalizar, doble conteo en la previsi
 echo "   covarianzas liberadas ignoradas, y la varianza sin descomponer."
 echo ""
 
+# gain y mlag se definian mas abajo (seccion 4), DESPUES de usarse aqui: bash
+# daba «command not found», el valor salia vacio y cmp1 se saltaba la
+# comparacion en silencio. Van antes de su primer uso.
+gain()  { grep -E "^  gain " "$1"     | awk '{print $2}'; }
+mlag()  { grep -E "^  mean lag " "$1" | awk '{print $3}'; }
+
 # cross <desc> <fichero_Y> <fichero_X...> -- <opciones>
 cross() {
     local desc="$1"; shift
     local A="$TMPDIR/x_a.txt" B="$TMPDIR/x_b.txt"
-    $DRTRAN "$@" -f 6     -o "$A" >/dev/null 2>&1
+    # A = el cast por RESTA (-S), B = el EMPOTRADO (-V). Desde que -V es el
+    # defecto (ad8eac3), la primera corrida sin bandera era también empotrada
+    # y este arnés comparaba el empotrado consigo mismo.
+    $DRTRAN "$@" -f 6 -S  -o "$A" >/dev/null 2>&1
     $DRTRAN "$@" -f 6 -V  -o "$B" >/dev/null 2>&1
 
     if ! grep -q "Log-likelihood =" "$A" || ! grep -q "Log-likelihood =" "$B"; then
@@ -472,10 +481,27 @@ cross() {
         python3 -c "import sys; sys.exit(0 if abs($2-($3)) < $4 else 1)" \
             || bad="$bad $1($2/$3)"
     }
-    cmp1 gain  "$(gain "$A")"  "$(gain "$B")"  0.01
-    cmp1 mlag  "$(mlag "$A")"  "$(mlag "$B")"  0.05
-    cmp1 padq  "$(grep -oE 'p = [0-9.]+\)' "$A" | head -1 | grep -oE '[0-9.]+')" \
-               "$(grep -oE 'p = [0-9.]+\)' "$B" | head -1 | grep -oE '[0-9.]+')" 0.02
+    # una ganancia y un retardo medio POR ENLACE: con dos entradas o con la red
+    # hay varias lineas, y se compara cada una con la suya.
+    local k ga gb
+    k=0
+    while read -r ga; do
+        k=$((k + 1)); gb=$(gain "$B" | sed -n "${k}p")
+        cmp1 "gain$k" "$ga" "$gb" 0.01
+    done < <(gain "$A")
+    k=0
+    while read -r ga; do
+        k=$((k + 1)); gb=$(mlag "$B" | sed -n "${k}p")
+        cmp1 "mlag$k" "$ga" "$gb" 0.05
+    done < <(mlag "$A")
+    # LA ADECUACION: se compara el VEREDICTO de cada enlace, no su p. El p
+    # depende del pre-muestral, que es justo lo que esta seccion dice que puede
+    # diferir entre los dos cast: en la red X->M->Y sale 0.1598 con -S y 0.1371
+    # con -V, y los dos dicen «adecuada». (Decision de David, 29-nov-2026.)
+    local vda vdb
+    vda=$(grep -oE 'The transfer is (NOT adequate|ADEQUATE)' "$A" | tr '\n' ';')
+    vdb=$(grep -oE 'The transfer is (NOT adequate|ADEQUATE)' "$B" | tr '\n' ';')
+    [ "$vda" = "$vdb" ] || bad="$bad adecuacion($vda/$vdb)"
 
     local ya yb sa sb
     ya=$(sed -n '/ l     w_Y fcst/,$p' "$A" | sed -n '3p' | awk '{print $5}')
@@ -524,7 +550,7 @@ cross "parámetro COMPARTIDO (delta1 = phi_2)" \
 
 # y la previsión recursiva
 RA="$TMPDIR/xr_a.txt"; RB="$TMPDIR/xr_b.txt"
-$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1    -R 168 -f 12 -o "$RA" >/dev/null 2>&1
+$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -S -R 168 -f 12 -o "$RA" >/dev/null 2>&1
 $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -V -R 168 -f 12 -o "$RB" >/dev/null 2>&1
 rrm() { grep -A"$((1 + $2))" "h      n        MAE" "$1" | tail -1 | awk '{print $4}'; }
 check "previsión recursiva: RMSE a h=1 coincide"  "$(rrm "$RA" 1)"  "$(rrm "$RB" 1)"  0.002
@@ -921,9 +947,7 @@ echo "     g = nu(1) = omega(1)/delta(1)"
 echo "     m = nu'(1)/nu(1) = b + [SUM k*omega_k]/omega(1) + [SUM j*delta_j]/delta(1)"
 echo ""
 
-gain()  { grep -E "^  gain " "$1"     | awk '{print $2}'; }
 gainse(){ grep -E "^  gain " "$1"     | awk '{print $3}'; }
-mlag()  { grep -E "^  mean lag " "$1" | awk '{print $3}'; }
 mlagse(){ grep -E "^  mean lag " "$1" | awk '{print $4}'; }
 
 # --- AUTOCOMPROBACIÓN EXACTA: con s=0 y r=0, la ganancia ES omega_0 y el
@@ -1099,8 +1123,8 @@ $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -0 -f 6 -o "$FR" >/dev/null 2
 # el reporte se emite con la cabecera y las columnas de fuf
 grep -q "FORECAST REPORT" "$FR" \
     && pass "emite el FORECAST REPORT" || fail "no emite el reporte de previsión"
-{ grep -q "LEVEL" "$FR" && grep -q "VARIATION" "$FR" && grep -q "TRIMEST" "$FR" \
-  && grep -q "ANUAL" "$FR" && grep -q "ERR" "$FR" \
+{ grep -q "LEVEL" "$FR" && grep -q "VARIATION" "$FR" && grep -q "QUARTER" "$FR" \
+  && grep -q "ANNUAL" "$FR" && grep -q "ERR" "$FR" \
   && grep -q "LEAD TIME FOR FORECASTING: 6" "$FR"; } \
     && pass "la tabla lleva las columnas NIVEL/VARIACIÓN(período,anual)/ERR" \
     || fail "faltan columnas del reporte a la fuf"
@@ -2364,6 +2388,81 @@ check "-l shea: phi_N (ES_CPI), como fue" 0.402839 "$(val "$TMPDIR/shea_hom.txt"
 $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -0 -l nope -o "$TMPDIR/shea_bad.txt" > /dev/null 2>&1
 [ $? -ne 0 ] && pass "-l with an unknown value is an error" \
              || fail "-l with an unknown value is accepted"
+
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "── 19. BUG-75: un q[i,j] fijado que deja Q no definida positiva ──"
+echo "   Q va relativa a la serie 1 (Q[1,1] = 1, Q[2,2] = var2/var1). Con el WTI"
+echo "   primero Q[2,2] ~ 1e-3 y |q[2,1]| > ~0.03 es imposible. Antes: logL = 0,"
+echo "   una tabla con errores tipicos 0 y segfault. Ahora: se rechaza antes de"
+echo "   estimar, con el rango admisible, rc = 12 y sin tabla."
+echo ""
+CQ75="$TMPDIR/b75.cns"; printf 'q[2,1] = 1\n' > "$CQ75"
+$DRTRAN "$WORK/WTI_ar1.pre" "$WORK/ES_CPI_m10.pre" -b 0 -r 0 -s 1 -c "$CQ75" \
+    -o "$TMPDIR/b75.out" > /dev/null 2> "$TMPDIR/b75.err"
+RC75=$?
+[ $RC75 -eq 12 ] && pass "q[2,1] = 1 imposible: rc = 12" \
+                 || fail "q[2,1] = 1 imposible: rc = $RC75 (se esperaba 12)"
+grep -q "not positive definite" "$TMPDIR/b75.err" && grep -q "RELATIVE TO SERIES 1" "$TMPDIR/b75.err" \
+    && grep -q "<- outside" "$TMPDIR/b75.err" \
+    && pass "el mensaje dice el rango admisible y que q va relativa a la serie 1" \
+    || fail "el mensaje no explica el rechazo"
+{ grep -q "Estimated Parameters" "$TMPDIR/b75.out" || grep -q "Log-likelihood" "$TMPDIR/b75.out"; } \
+    && fail "el .out sigue escribiendo una tabla o una logL" \
+    || pass "el .out no escribe ni tabla ni logL"
+printf 'q[2,1] = 0.01\n' > "$CQ75"
+$DRTRAN "$WORK/WTI_ar1.pre" "$WORK/ES_CPI_m10.pre" -b 0 -r 0 -s 1 -c "$CQ75" \
+    -o "$TMPDIR/b75ok.out" > /dev/null 2>&1
+RC75=$?
+[ $RC75 -eq 0 ] && grep -q "CONVERGENCE OBTAINED" "$TMPDIR/b75ok.out" \
+    && pass "q[2,1] = 0.01, dentro del rango: estima y converge" \
+    || fail "q[2,1] = 0.01, dentro del rango: rc = $RC75"
+
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "── 20. BUG-74 y BUG-86: la cabecera con una red y las fechas de los residuos ──"
+echo "   Con -n la salida la dice la red, no el orden de los ficheros: la cabecera"
+echo "   escribe «File k» y la red, no «Output (Y)» al primero. Y los residuos"
+echo "   del .out van fechados desde el inicio de la muestra, no desde 1/1."
+echo ""
+DAG74="$TMPDIR/b74.dag"; printf 'ES_CPI <- WTI   0 0 1\n' > "$DAG74"
+$DRTRAN "$WORK/WTI_ar1.pre" "$WORK/ES_CPI_m10.pre" -n "$DAG74" -o "$TMPDIR/b74.out" > /dev/null 2>&1
+CAB74=$(sed -n '1,/^Frequency/p' "$TMPDIR/b74.out")
+echo "$CAB74" | grep -q "^Output (Y)" \
+    && fail "con -n la cabecera sigue rotulando un fichero como Output (Y)" \
+    || pass "con -n la cabecera no rotula la salida por el orden de los ficheros"
+echo "$CAB74" | grep -qE "^Network +: ES_CPI <- WTI" && echo "$CAB74" | grep -qE "^File 1 +: .*WTI_ar1.pre" \
+    && pass "con -n la cabecera lista los ficheros y la red (ES_CPI <- WTI)" \
+    || fail "con -n la cabecera no lista los ficheros y la red"
+$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -o "$TMPDIR/b74s.out" > /dev/null 2>&1
+grep -qE "^Output \(Y\) +: .*ES_CPI_m10.pre" "$TMPDIR/b74s.out" \
+    && pass "sin -n la cabecera no cambia (Output (Y) = el primer fichero)" \
+    || fail "sin -n la cabecera ha cambiado"
+R86=$(grep -m1 "observations: from" "$TMPDIR/b74.out")
+case "$R86" in
+    *"from 1/1 "*) fail "los residuos van fechados desde 1/1 ($R86)" ;;
+    *"from 2/2002 to 12/2019"*) pass "los residuos van fechados desde el inicio de la muestra ($R86)" ;;
+    *) fail "fechas de los residuos inesperadas ($R86)" ;;
+esac
+
+# ─────────────────────────────────────────────────────────────────────────
+echo ""
+echo "── 21. BUG-87: mu fijada con d + D > 0 y una media residual significativa ──"
+echo "   Lo fijado en el .pre se respeta, pero con d + D > 0 es una deriva fijada:"
+echo "   si la media de los residuos es significativa, se avisa de que falta."
+echo ""
+# awk, no sed: el sed de BSD (macOS) no acepta '{n;s/.../}' sin ';' final
+awk 'f && / 1$/ {print "0.000000 0"; f=0; next} {f=0} /Mean parameter \(mu\):/ {f=1} {print}' \
+    "$WORK/ES_CPI_m10.pre" > "$TMPDIR/ES_mu0.pre"
+$DRTRAN "$TMPDIR/ES_mu0.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -o "$TMPDIR/b87.out" > /dev/null 2>&1
+grep -q "fixed by .pre" "$TMPDIR/b87.out" \
+    && grep -q "WARNING: series 1 (ES_CPI): the residual mean is significant" "$TMPDIR/b87.out" \
+    && pass "mu fijada a 0 con d = 1 y media residual significativa: avisa" \
+    || fail "mu fijada a 0 con d = 1 y media residual significativa: no avisa"
+$DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -o "$TMPDIR/b87l.out" > /dev/null 2>&1
+grep -q "the residual mean is significant" "$TMPDIR/b87l.out" \
+    && fail "con mu libre avisa de la media residual" \
+    || pass "con mu libre no avisa"
 
 echo "============================================"
 echo -e "  RESULTADO: ${GREEN}$PASS PASS${NC}, ${RED}$FAIL FAIL${NC}"

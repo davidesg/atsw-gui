@@ -98,10 +98,10 @@ static gboolean espera( Sim *m, int segundos )
 {
     gint64 hasta = g_get_monotonic_time() + (gint64) segundos * G_USEC_PER_SEC;
     pump( 20 );
-    while ((m->pp.corriendo || m->pr.corriendo || m->pe.corriendo || m->pv.corriendo || m->pd.corriendo) &&
+    while ((m->pp.corriendo || m->pr.corriendo || m->pe.corriendo || m->pv.corriendo || m->pd.corriendo || m->vv.corriendo) &&
            g_get_monotonic_time() < hasta) pump( 20 );
     pump( 50 );
-    return !m->pp.corriendo && !m->pr.corriendo && !m->pe.corriendo && !m->pv.corriendo && !m->pd.corriendo;
+    return !m->pp.corriendo && !m->pr.corriendo && !m->pe.corriendo && !m->pv.corriendo && !m->pd.corriendo && !m->vv.corriendo;
 }
 
 /* Las filas de la evaluacion con Diebold-Mariano (columna 6), y en cuantas
@@ -160,6 +160,21 @@ static int corre_main( int n, ... )
     va_end( ap );
     av[n + 1] = NULL;
     return sim_main( n + 1, av );
+}
+
+/* Las paginas de «Ver modelo» de las dos series, en trab/<pref>_<serie>.pdf:
+ * para mirarlas a ojo despues de la prueba.                              */
+static void escribe_paginas( Sim *m, const char *trab, const char *pref )
+{
+    int i;
+    for (i = 0; i < m->sis.n; i++) {
+        gchar *n = g_strdup_printf( "%s_%s.pdf", pref, m->sis.s[i].nombre );
+        gchar *pdf = g_build_filename( trab, n, NULL );
+        char why[256];
+        check( pagina_serie( m, i, pdf, why, sizeof why ) == 0, "la página del modelo se escribe", why );
+        g_free( pdf );
+        g_free( n );
+    }
 }
 
 static Sim *ventana_nueva( GtkApplication *app )
@@ -489,7 +504,7 @@ int main( int argc, char **argv )
         gtk_text_buffer_get_bounds( b, &i0, &i1 );
         t = gtk_text_buffer_get_text( b, &i0, &i1, FALSE );
         check( contiene( t, "FORECAST REPORT" ) && contiene( t, "VARIABLE NAME: MINK" )
-               && contiene( t, "TRIMEST" ) && contiene( t, "La banda del 95 %" ),
+               && contiene( t, "QUARTER" ) && contiene( t, "La banda del 95 %" ),
                "la página enseña la tabla de fuf de cada serie, y la banda del 95 %", t );
         g_free( t );
     }
@@ -544,8 +559,10 @@ int main( int argc, char **argv )
     {
         int casan, n = filas_con_dm( m->pv.l_eval, &casan );
         gchar *q = g_strdup_printf( "%d filas con DM, %d casan", n, casan );
-        check( n == 8 && casan == 8, "Diebold-Mariano en las 8 filas (los pares dan el RMSE de drvarma), "
-               "con el signo del cociente", q );
+        /* lib/fcomp no contrasta con n/h < FC_NEFF_MIN: de los 4 horizontes
+           lo tienen 2 por serie                                          */
+        check( n == 4 && casan == 4, "Diebold-Mariano en las 4 filas con n/h de al menos 5 (los pares dan el "
+               "RMSE de drvarma), con el signo del cociente; las otras, sin contraste", q );
         g_free( q );
     }
     check( contiene( etiqueta( m->pv.ver_eval ), "Diebold-Mariano" ), "y el veredicto lo cuenta",
@@ -570,6 +587,122 @@ int main( int argc, char **argv )
     printf( "estructura      : %s\n", etiqueta( m->pd.ver_red ) );
     pulsa( boton( m->ventana, "Quitar los ceros" ) );
     check( !m->mod.zero[0], "«Quitar los ceros» deja libres todos los coeficientes", m->mod.zero );
+
+    /* --- identificar por el vector (docs/ESTUDIO-ruta-v.md, fase 3) ------ */
+    check( vector_ordenes( m, 3 ) && espera( m, 300 ), "la tabla de órdenes por la ruta V corre", NULL );
+    check( m->vv.pmax == 3 && m->vv.fila[1].ok && m->vv.fila[1].npar == 7 &&
+           fabs( m->vv.fila[2].logl + 568.855547 ) < 0.01 && m->vv.fila[2].npar == 11,
+           "VAR(1..3) por la V: k = 7 y 11, logL(2) = -568.86 (la estimación de la fase 2)",
+           etiqueta( m->vv.tabla ) );
+    printf( "%s", etiqueta( m->vv.tabla ) );
+    check( contiene( etiqueta( m->vv.tabla ), "uni" ) && m->vv.npar_diag > 0,
+           "la diagonal (la puerta) va aparte, sin LR", etiqueta( m->vv.tabla ) );
+    check( m->vv.fila[1].tiene_sc && m->vv.fila[1].df_sc == 3,
+           "cada VAR con su LR contra el mismo sin cruzados (VAR(1): 3 gl)", NULL );
+    check( m->vv.p_lr == 3 && contiene( etiqueta( m->vv.ver_ordenes ), "VAR(4)" ),
+           "los dos pasos son significativos: VAR(3), y puede hacer falta VAR(4)",
+           etiqueta( m->vv.ver_ordenes ) );
+    printf( "órdenes         : %s\n", etiqueta( m->vv.ver_ordenes ) );
+    check( gtk_spin_button_get_value_as_int( GTK_SPIN_BUTTON(m->vv.s_usar_p) ) == 3,
+           "se propone llevar el p de la LR", NULL );
+    check( vector_matrices( m, 8 ) && espera( m, 300 ) && m->vv.mat && m->vv.mat->mat.K == 8 &&
+           m->vv.mat->mat.nM == 8, "«hasta k = 8»: las matrices hasta el retardo 8", NULL );
+    check( vector_matrices( m, 0 ) && espera( m, 300 ), "las matrices de Tiao y Box corren (drvarma -matrices)", NULL );
+    check( m->vv.mat && m->vv.mat->mat.K == 6 && fabs( m->vv.mat->mat.M[0] - 66.5861 ) < 1e-4 &&
+           m->vv.mat->mat.p_ml == 1 && !strcmp( m->vv.mat->mat.s[0], ".-++" ),
+           "M(1) = 66.5861, los símbolos de S_1 y, por M(l), l = 1 (los del porte)", etiqueta( m->vv.tabla_mat ) );
+    printf( "%s", etiqueta( m->vv.tabla_mat ) );
+    check( contiene( etiqueta( m->vv.tabla_mat ), "66.59" ) && contiene( etiqueta( m->vv.ver_mat ), "M(l)" ),
+           "la tabla de Tiao y Box y su lectura", etiqueta( m->vv.ver_mat ) );
+    check( vector_buscar( m, 3, "SC" ) && espera( m, 300 ), "la búsqueda de índices corre", NULL );
+    check( m->vv.bus && m->vv.bus->ncand == 16 && !strcmp( m->vv.bus->elegido, "3,1" ) &&
+           contiene( etiqueta( m->vv.tabla_ind ), "3,1" ),
+           "16 candidatos, y SC elige 3,1", etiqueta( m->vv.tabla_ind ) );
+    check( vector_usar_indices( m, FALSE ) && m->mod.ruta == SIS_RUTA_E &&
+           m->mod.indices[0] == 3 && m->mod.indices[1] == 1,
+           "«Al modelo»: la forma echelon 3,1", NULL );
+    pump( 60 );
+    check( contiene( etiqueta( m->pm.orden ), " 0 0 -echelon 3,1 " ), "la orden lleva los índices",
+           etiqueta( m->pm.orden ) );
+    check( vector_usar_var( m, 2 ) && m->mod.ruta == SIS_RUTA_V && m->mod.p == 2 && m->mod.q == 0,
+           "«Al modelo»: VAR(2) por la V", NULL );
+    pump( 60 );
+    check( !g_strcmp0( gtk_stack_get_visible_child_name( GTK_STACK(m->vv.pila) ), "v" ),
+           "con la ruta V, la página 3 enseña el vector", NULL );
+    check( contiene( etiqueta( m->pm.orden ), " 2 0 -route v -o " ), "la orden del VAR(2) por la V",
+           etiqueta( m->pm.orden ) );
+    {
+        gchar *pu = g_strdup( m->vv.firma );
+        vector_libera( m );
+        vector_desde( m );
+        check( m->vv.pmax == 3 && m->vv.bus && !strcmp( m->vv.bus->elegido, "3,1" ) && m->vv.p_lr == 3 &&
+               m->vv.mat && m->vv.mat->mat.nM == 6,
+               "al abrir el sistema se releen la tabla, la búsqueda y las matrices", NULL );
+        g_free( pu );
+    }
+    m->mod.ruta = SIS_RUTA_U;
+    memset( m->mod.indices, 0, sizeof m->mod.indices );
+    sim_refresca( m );
+    pump( 60 );
+    check( !g_strcmp0( gtk_stack_get_visible_child_name( GTK_STACK(m->vv.pila) ), "u" ),
+           "de vuelta a la U, la CCF de la puerta", NULL );
+
+    /* --- la ruta V y la forma echelon (docs/ESTUDIO-ruta-v.md, fase 2) --- */
+    gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_p), 2 );
+    gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_q), 0 );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.c_diag), FALSE );
+    pulsa( boton( m->ventana, "Todos" ) );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_rv), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_V && contiene( etiqueta( m->pm.orden ), " 2 0 -route v -o " ),
+           "la ruta V, en la orden", etiqueta( m->pm.orden ) );
+    check( contiene( etiqueta( m->pm.ver_ruta ), "Ruta V" ) && !gtk_widget_is_sensitive( m->pm.c_fixarma ) &&
+           !m->mod.factortest, "la página la explica; sin -fixarma; anuales, sin factor de fila",
+           etiqueta( m->pm.ver_ruta ) );
+    check( contiene( etiqueta( m->pm.ver_cuenta ), "coeficientes libres" ),
+           "la cuenta: lo propio también es libre", etiqueta( m->pm.ver_cuenta ) );
+    check( estima_lanzar( m ) && espera( m, 300 ), "estima por la ruta V", NULL );
+    check( m->pe.v && m->pe.v->ruta == 'V' && m->pe.v->npar == 11 && m->pe.v->lr_sin_cruzados,
+           "el .out de la ruta V: 11 parámetros, LR sin cruzados", etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pe.ver_fin ), "sin cruzados" ), "«5» dice contra qué es la LR",
+           etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pd.ver_lr ), "sin términos cruzados" ), "la diagnosis, también",
+           etiqueta( m->pd.ver_lr ) );
+    check( contiene( etiqueta( m->pd.ver_ruta ), "El univariante de MUSKRAT tiene un AR(6) regular" ),
+           "las notas de la ruta V, en castellano", etiqueta( m->pd.ver_ruta ) );
+    printf( "ruta V          : %s\n", etiqueta( m->pd.ver_ruta ) );
+    check( pagina_cruzados( m, 0 ) > 0 && pagina_cruzados( m, 1 ) > 0, "Ver modelo, con sus cruzados", NULL );
+    escribe_paginas( m, trab, "rutav" );
+    check( estructura_simplificar( m, 1.0 ) && espera( m, 300 ), "Simplificar, por la ruta V", NULL );
+    check( contiene( m->mod.zero, "phi_MINK[B^2]" ) && contiene( etiqueta( m->pe.orden ), "-route v" ) &&
+           m->pe.v && m->pe.v->ruta == 'V' && m->pe.v->npar < 11,
+           "simplificar toca lo propio y sigue en la ruta V", m->mod.zero );
+    pulsa( boton( m->ventana, "Quitar los ceros" ) );
+
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_re), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_E && m->mod.indices[0] == 2 && m->mod.indices[1] == 2,
+           "la forma echelon empieza con los índices del VARMA(2, 0)", NULL );
+    m->mod.indices[0] = 1; m->mod.indices[1] = 0;
+    modelo_refresca( m );
+    check( contiene( etiqueta( m->pm.orden ), " 0 0 -echelon 1,0 -o " ) &&
+           !gtk_widget_get_visible( m->pm.caja_enlaces ) && gtk_widget_get_visible( m->pm.indices ),
+           "la forma echelon: 0 0 -echelon, sin enlaces, con los índices", etiqueta( m->pm.orden ) );
+    gtk_combo_box_set_active( GTK_COMBO_BOX(m->pm.cb_arranque), SIS_ARRANQUE_ECHELON );
+    check( contiene( etiqueta( m->pm.orden ), "-start echelon" ), "el arranque de la etapa II", etiqueta( m->pm.orden ) );
+    gtk_combo_box_set_active( GTK_COMBO_BOX(m->pm.cb_arranque), SIS_ARRANQUE_MOTOR );
+    check( estima_lanzar( m ) && espera( m, 300 ), "estima la forma echelon", NULL );
+    check( m->pe.v && m->pe.v->ruta == 'E' && m->pe.v->npar == 7 && ov_param( m->pe.v, "AR0[MINK<-MUSKRAT]" ),
+           "el .out de la forma echelon: 7 parámetros, con AR0", etiqueta( m->pe.ver_fin ) );
+    check( contiene( etiqueta( m->pd.ver_ruta ), "índices 1,0" ), "la diagnosis dice los índices",
+           etiqueta( m->pd.ver_ruta ) );
+    check( pagina_cruzados( m, 1 ) > 0, "Ver modelo de MINK: el contemporáneo AR0", NULL );
+    escribe_paginas( m, trab, "echelon" );
+    check( !estructura_red( m, 0.05 ), "«¿Es una red?» no es de la forma echelon", etiqueta( m->estado ) );
+    gtk_toggle_button_set_active( GTK_TOGGLE_BUTTON(m->pm.rb_ru), TRUE );
+    pump( 60 );
+    check( m->mod.ruta == SIS_RUTA_U && !contiene( etiqueta( m->pm.orden ), "-route" ) &&
+           !contiene( etiqueta( m->pm.orden ), "-echelon" ), "de vuelta a la ruta U", etiqueta( m->pm.orden ) );
 
     /* --- la pared MA: no se presenta como un óptimo ---------------------- */
     gtk_spin_button_set_value( GTK_SPIN_BUTTON(m->pm.s_p), 1 );
@@ -1005,7 +1138,7 @@ int main( int argc, char **argv )
 
             gtk_text_buffer_get_bounds( tb, &a0, &a1 );
             tx = gtk_text_buffer_get_text( tb, &a0, &a1, FALSE );
-            check( contiene( tx, "VARIABLE NAME: LRM" ) && contiene( tx, "TRIMEST" ) &&
+            check( contiene( tx, "VARIABLE NAME: LRM" ) && contiene( tx, "QUARTER" ) &&
                    contiene( tx, "La banda del 95 % del nivel" ),
                    "la tabla de fuf del VEC, y debajo la banda del nivel", tx );
             g_free( tx );
@@ -1018,8 +1151,8 @@ int main( int argc, char **argv )
         {
             int casan, n = filas_con_dm( j->pv.l_eval, &casan );
             gchar *q = g_strdup_printf( "%d filas con DM, %d casan", n, casan );
-            check( n == 16 && casan == 16, "con un VEC, Diebold-Mariano en las 16 filas, con el signo "
-                   "del cociente", q );
+            check( n == 8 && casan == 8, "con un VEC, Diebold-Mariano en las 8 filas con n/h de al menos 5, "
+                   "con el signo del cociente; las otras, sin contraste", q );
             g_free( q );
         }
         check( !gtk_widget_get_visible( j->pv.b_boot ) || !gtk_widget_get_visible(

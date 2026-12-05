@@ -103,6 +103,7 @@ gboolean sim_caso_carga( Sim *m, char *why, size_t n )
 
         if (g_file_test( pu, G_FILE_TEST_EXISTS )) puerta_desde( m, pu );
         g_free( pu );
+        vector_desde( m );
         pu = sim_artefacto( m, "rango.out" );
         if (g_file_test( pu, G_FILE_TEST_EXISTS )) rango_desde( m, pu );
         g_free( pu );

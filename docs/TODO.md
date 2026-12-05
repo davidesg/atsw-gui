@@ -423,7 +423,7 @@ el mismo modelo.
   de fuf):
   - las cabeceras `FORECAST REPORT:`, `VARIABLE NAME:`, `FORECAST ORIGIN :` y
     `LEAD TIME FOR FORECASTING:`;
-  - las columnas DATE, LEVEL VALUE/STD, VARIATION TRIMEST·MONT/STD,
+  - las columnas DATE, LEVEL VALUE/STD, VARIATION QUARTER·MONTH/STD,
     ANUAL/STD y ERR, con cuatro decimales;
   - las H+1 últimas observaciones, con «-» en las d.t., y las H previsiones.
 
@@ -991,12 +991,24 @@ programa:
   tabla). El porte de Python lo sigue: arriba, en el plan de los portes.
   `engines/fuf/BUGS.md`.
 
+**lib/prewhiten (el reparto de la escalera de drvarma, de drtran y del `-xpre` de drvec)**
+
+- ~~**BUG-0001**~~ — **arreglado** (19-nov-2026, #196): una serie con datos
+  ≤ 0 no entraba aunque λ = 1 («dato no positivo para Box-Cox»), ni la serie
+  J de Box y Jenkins (el gas) en drtran. Ahora solo se rechaza con λ ≠ 1, como
+  en fue, drvec y los portes. `lib/prewhiten/BUGS.md`.
+
 **drvarma / drvarma_gui**
 
 - El motor **sale con 0** cuando la estimación falla («ESTIMATION FAILED: AR
   nonstationary»), y el GUI lo anuncia como éxito. Pasa con el VARMA(1,1)
   por defecto sobre niveles. Es **BUG-0003**, con repro
   (`engines/drvarma/bugs/BUG-0003-repro`); el arreglo, con OK.
+- ~~Con `-start ols`, si el arranque de MCO no es admisible, la escalera dice
+  que vuelve a cero y no vuelve: arranca del punto de MCO y falla con «AR
+  nonstationary». Pasa con el horno de gas por la ruta V, VAR(6). Es
+  **BUG-0006**, con repro (`engines/drvarma/bugs/BUG-0006-repro`); el porte
+  no lo tiene (su BUG-0028 recoge la homologación).~~ **Arreglado.**
 - El motor aborta en el manejador de errores de GSL con datos diminutos (3×2).
 - «Use differenced data» en Select VAR Order no hace nada: sólo cambia una
   etiqueta.

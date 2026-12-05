@@ -1,0 +1,21 @@
+#! atsw_gui
+# SIM 2: Tiao y Box. El ejemplo del horno de gas, desde Ayuda -> Ejemplos.
+ventana ATSW
+tamano 1100 700
+rotulo Un horno de gas: el caudal de gas que entra y el CO2 que sale, cada 9 segundos. Es la serie J de Box y Jenkins.
+barra Ayuda
+submenu Ejemplos
+rotulo Lo abrimos desde Ayuda, Ejemplos. Los dos modelos univariantes ya están hechos en art.
+menu El horno de gas (SIM · ruta V)
+espera 1500
+fila GAS
+rotulo El gas sigue un AR(3) en niveles: el modelo de Box y Jenkins.
+espera 2500
+fila CO2
+rotulo El CO2, un AR(5) en niveles. Los dos, con media y sin intervenciones.
+espera 2500
+fila C1
+rotulo El caso C1 junta las dos series. Tiao y Box las tratan como un vector, sin decir cuál es la entrada. || El caso C uno junta las dos series. Tiao y Box las tratan como un vector, sin decir cuál es la entrada.
+espera 3000
+rotulo -
+salir

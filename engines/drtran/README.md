@@ -57,8 +57,26 @@ no, se deriva de los dos `.pre`.
 
 ## Cómo funciona: el *cast*
 
-El modelo de transferencia se reescribe como un **VARMA bivariante diagonal**, que
-es lo que el `elf` de drvarma sabe puntuar:
+El modelo de transferencia se reescribe como un **VARMA**, que es lo que el
+`elf` de drvarma sabe puntuar. Hay dos formas de escribirlo, y son el mismo
+modelo:
+
+**El cast EMPOTRADO (`-V`), que es el DEFECTO** desde el 14-jul-2026. La
+transferencia va *dentro* del VARMA y las series se entregan al motor tal como
+son:
+
+```
+fila i        = phi_i·D_i  en la diagonal
+fuera de ella = −phi_i·omega_k·B^b_k·(D_i/delta_k)   por cada entrada k de i
+MA            = D_i·theta_i
+```
+
+Modela las series OBSERVADAS, sin truncar el pre-muestral. Los residuos salen
+del mismo `elf` que da la verosimilitud; con una transferencia contemporánea
+(b = 0) son los de la forma reducida, y los diagnósticos se hacen sobre los
+estructurales (`a_estructural = Phi(0)·a_reducido`).
+
+**El cast por RESTA (`-S`)**, que fue el primero:
 
 ```
 serie 1     = w_Y − Σⱼ transferenciaⱼ   (el ruido N)   AR/MA = el ARMA de Y
@@ -66,11 +84,29 @@ serie j+1   = w_Xⱼ                     (la entrada j)  AR/MA = el ARMA de Xⱼ
 covarianza diagonal
 ```
 
-Hasta **7 entradas** (un cast de hasta 8 series).
+Todo el acoplamiento vive en `transferencia_t = Σ_j ν_j · w_X(t−j)`. Queda para
+comparar con TASTE, y drtran pasa a él solo, **avisándolo**, cuando las series
+no comparten operador de diferenciación, que el empotrado no puede expresar.
 
-Todo el acoplamiento vive en `transferencia_t = Σ_j ν_j · w_X(t−j)`. Con ω = 0 el
-modelo se parte en dos univariantes independientes — y **ahí está la prueba de que
-el puente es correcto** (ver *Validación*).
+Los dos deben dar los mismos parámetros, ganancia, adecuación, previsión y
+descomposición de varianza; lo único que puede diferir es la verosimilitud, por
+el pre-muestral. La batería lo comprueba caso a caso (sección 1f).
+
+Hasta **7 entradas** (un cast de hasta 8 series), y redes: cualquier serie puede
+recibir transferencias y ser entrada de otra (`-n`).
+
+Con ω = 0 el modelo se parte en univariantes independientes — y **ahí está la
+prueba de que el puente es correcto** (ver *Validación*).
+
+### Ventana y origen de la previsión
+
+`-estwin E` estima una vez en `1..E` y fija los parámetros. `-O g` pone el
+origen del informe de previsión en la observación `g`, y `-O -1` en el final
+actual de los datos; son dos elecciones independientes. Los parámetros solo
+quedan fijos con `-estwin`: `-O -1` sin ventana estima con todos los datos,
+también los nuevos. El seguimiento —observaciones nuevas, el mismo modelo, sus
+errores a un paso y la previsión desde el último dato— es `-estwin E -O -1`.
+drvarma y drvec llevan la misma opción con la misma semántica.
 
 ### Principio de diseño
 

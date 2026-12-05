@@ -51,6 +51,8 @@
  *                           que contiene TEXTO, hasta S segundos (120)
  *   existe RUTA [| S]       espera a que exista el fichero RUTA, hasta S
  *                           segundos (120): que otro programa ha acabado
+ *   muestra TEXTO           desplaza la ventana con barra que lo contiene
+ *                           hasta dejar arriba el texto que contiene TEXTO
  *   salir
  *
  * Si una orden no encuentra lo que busca en TIEMPO segundos (10 por
@@ -967,6 +969,19 @@ static gboolean orden( const char *cmd, const char *arg )
             fallo( "no existe", arg );
         g_strfreev( q );
         return ya;
+        }
+    if ( strcmp( cmd, "muestra" ) == 0 )
+        {
+        GtkWidget *w = v ? busca( v, es_texto, arg ) : NULL, *sw, *hijo;
+        gint       x, y;
+
+        if ( w == NULL || (sw = gtk_widget_get_ancestor( w, GTK_TYPE_SCROLLED_WINDOW )) == NULL
+             || (hijo = gtk_bin_get_child( GTK_BIN(sw) )) == NULL
+             || !gtk_widget_translate_coordinates( w, hijo, 0, 0, &x, &y ) )
+            return FALSE;
+        gtk_adjustment_set_value( gtk_scrolled_window_get_vadjustment( GTK_SCROLLED_WINDOW(sw) ),
+                                  y > 12 ? y - 12 : 0 );
+        return TRUE;
         }
     /* Lo que manda el reloj de la voz: ni el rotulo siguiente, ni cerrar
        la ventana de la que se esta hablando, ni el final, hasta que acabe

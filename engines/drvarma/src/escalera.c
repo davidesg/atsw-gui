@@ -32,6 +32,7 @@
 /*****************************************************************************/
 
 #include "main.h"
+#include "matrices.h"
 #include "fue_pre_reader.h"
 #include "prewhiten.h"
 #include "escalera.h"
@@ -82,7 +83,39 @@ static int   n_trim[ESC_MAX + 1];    /* observaciones que el recorte le quita */
    univariantes de la puerta, todas para el sistema) y su estructura.     */
 static int act_m, act[ESC_MAX + 1];
 static int cx_p, cx_q, cx_diagcov;
-static int opt_redet, opt_fixarma;
+static int opt_fixarma;
+
+/* ------------------------------------------------------------------------- */
+/*  LA MASCARA DE LAS DETERMINISTAS                                          */
+/*                                                                           */
+/*  Cada variable determinista de un fichero lleva sus coeficientes marcados  */
+/*  libres o fijos. La escalera decide, variable a variable, si los libres   */
+/*  entran en el vector de parametros, y lo decide dos veces:                */
+/*    en la PUERTA   (cada serie sola):  det_g[i][d]                         */
+/*    en el CONJUNTO (el diagonal y el modelo pedido):  det_j[i][d]          */
+/*  Lo que no entra queda en el valor que tenga: el del fichero, o el que    */
+/*  dejo la puerta si alli se estimo ("los valores de la puerta").           */
+/*                                                                           */
+/*    -det LISTA      que se estima en el conjunto: all, none, una clase     */
+/*                    (seasonal: cos sin alter; calendar: easter; interv:    */
+/*                    impulse compimp step ramp; trend), SERIE:clase, o el   */
+/*                    nombre de un coeficiente como lo escribe la salida     */
+/*                    (w0_IPC[step 8 1990]: libera esa variable).            */
+/*    -redet          es -det all (lo de siempre).                           */
+/*    -detbase file   lo fijo, a los valores del fichero;                    */
+/*    -detbase gate   lo fijo, a los que estima la puerta en la ventana      */
+/*                    comun;                                                 */
+/*    sin -detbase    gate en las series que la ventana comun recorta (su    */
+/*                    fichero ya no es el optimo de la muestra que se usa),  */
+/*                    file en las demas.                                     */
+/*  Todo lo libre en el conjunto lo es tambien en la puerta. Solo se libera  */
+/*  lo que el fichero marca como libre.                                      */
+/* ------------------------------------------------------------------------- */
+#define DET_LISTA 1024
+static char det_lista[DET_LISTA] = "";      /* -det (o "all" con -redet) */
+static int  det_base = 0;                   /* 0 sin -detbase, 1 file, 2 gate */
+static int  det_etapa = 1;                  /* 0 la puerta, 1 el conjunto */
+static unsigned char *det_j[ESC_MAX + 1], *det_g[ESC_MAX + 1];   /* [1..NdetVar] */
 
 /* -links "A<-B,C<-A" (2026-09-29): the cross dynamics only on the pairs the
    evidence points at. cx_link[i][j] = 1 lets series j enter the equation of
@@ -109,6 +142,42 @@ static int cx_zma[ESC_MAXLAG + 1][ESC_MAX + 1][ESC_MAX + 1];
 static int free_ar(int k, int i, int j) { return linked(i, j) && !cx_zar[k][i][j]; }
 static int free_ma(int k, int i, int j) { return linked(i, j) && !cx_zma[k][i][j]; }
 
+/* ------------------------------------------------------------------------- */
+/*  LA FORMA ECHELON (-echelon n1,n2,...), Lutkepohl y Poskitt (1996)        */
+/*                                                                           */
+/*  La forma echelon invertida, A(B) w_t = M(B) a_t con M_0 = A_0 triangular */
+/*  inferior de diagonal unidad. Cada serie lleva su indice de Kronecker n_r */
+/*  y con ellos queda fijado que coeficientes existen (su tabla, 2.3):       */
+/*      n_rc = min(n_r + 1, n_c) si c < r,   min(n_r, n_c) si c >= r         */
+/*    lo propio de la fila r   AR(n_r) y MA(n_r)                             */
+/*    los AR cruzados r <- c   los retardos n_r - n_rc + 1 .. n_r            */
+/*    los MA cruzados r <- c   los retardos 1 .. n_r                         */
+/*    A_0, el termino contemporaneo r <- c   solo si c < r y n_c > n_r       */
+/*  El orden de las series es parte del modelo. Con los indices iguales no   */
+/*  se restringe nada y A_0 = I: es el VARMA(n,n) de la ruta V.              */
+/*                                                                           */
+/*  Va por la ruta V: los univariantes por la puerta, lo propio sustituido,  */
+/*  el factor de fila. A_0 se guarda como C_0 = I - A_0 (estrictamente       */
+/*  inferior), con el signo de Box y Jenkins: AR0[r<-c] = C_0[r][c]. elf     */
+/*  quiere la forma estandar: Phi_k = A_0^-1 Phi~_k, Theta_k = A_0^-1        */
+/*  Theta~_k. Es Ladder(echelon=n, own="free") del porte.                    */
+/* ------------------------------------------------------------------------- */
+static int  ech_on = 0;                      /* -echelon */
+static int  ech_n[ESC_MAX + 1];              /* los indices, por serie */
+static real cA0[ESC_MAX + 1][ESC_MAX + 1];   /* C_0 */
+
+static int ech_nrc(int r, int c)
+{
+    int a = (c < r) ? ech_n[r] + 1 : ech_n[r];
+    return a < ech_n[c] ? a : ech_n[c];
+}
+/* el termino contemporaneo i <- j: solo con estructura cruzada activa (en el
+   ajuste diagonal, la V sin cruzados, no hay A_0) */
+static int free_a0(int i, int j)
+{
+    return ech_on && (cx_p > 0 || cx_q > 0) && j < i && linked(i, j) && ech_n[j] > ech_n[i];
+}
+
 /* The free cross coefficients among the active series: (p + q) per linked
    pair, less the -zero ones. Without -zero, (cx_p + cx_q) times the linked
    ordered pairs among the active series, as before.                       */
@@ -123,6 +192,9 @@ static int n_cross_free(void)
         for (a = 1; a <= act_m; a++)
             for (b = 1; b <= act_m; b++)
                 if (a != b && free_ma(k, act[a], act[b])) n++;
+    for (a = 1; a <= act_m; a++)
+        for (b = 1; b <= act_m; b++)
+            if (a != b && free_a0(act[a], act[b])) n++;
     return n;
 }
 
@@ -137,6 +209,121 @@ static real qcov[ESC_MAX + 1][ESC_MAX + 1];    /* Q_ij, i > j             */
 /* ------------------------------------------------------------------------- */
 /*  Las series estacionarias                                                 */
 /* ------------------------------------------------------------------------- */
+
+static int det_on(int i, int d)
+{
+    unsigned char *m = det_etapa ? det_j[i] : det_g[i];
+    return m != NULL && m[d];
+}
+/* los coeficientes libres de las deterministas de la serie i que la mascara
+   de la etapa deja entrar */
+static int det_n(int i)
+{
+    struct Tusmodel *M = &Tm[i];
+    int n = 0, d, j;
+    for (d = 1; d <= M->NdetVar; d++) {
+        if (!det_on(i, d)) continue;
+        for (j = 0; j <= M->Nomega[d]; j++) if (M->Imega[d][j] == 1) n++;
+        for (j = 1; j <= M->Ndelta[d]; j++) if (M->Ielta[d][j] == 1) n++;
+    }
+    return n;
+}
+static int det_n_etapa(int i, int etapa)
+{
+    int e = det_etapa, n;
+    det_etapa = etapa; n = det_n(i); det_etapa = e;
+    return n;
+}
+static int det_pack(int i, real *x, int idx)
+{
+    struct Tusmodel *M = &Tm[i];
+    int base = idx, d, j;
+    for (d = 1; d <= M->NdetVar; d++) {
+        if (!det_on(i, d)) continue;
+        for (j = 0; j <= M->Nomega[d]; j++) if (M->Imega[d][j] == 1) x[idx++] = M->Omega[d][j];
+        for (j = 1; j <= M->Ndelta[d]; j++) if (M->Ielta[d][j] == 1) x[idx++] = M->Delta[d][j];
+    }
+    return idx - base;
+}
+static void det_unpack(int i, real *x, int *idx)
+{
+    struct Tusmodel *M = &Tm[i];
+    int d, j;
+    for (d = 1; d <= M->NdetVar; d++) {
+        if (!det_on(i, d)) continue;
+        for (j = 0; j <= M->Nomega[d]; j++) if (M->Imega[d][j] == 1) M->Omega[d][j] = x[(*idx)++];
+        for (j = 1; j <= M->Ndelta[d]; j++) if (M->Ielta[d][j] == 1) M->Delta[d][j] = x[(*idx)++];
+    }
+}
+/* la clase de una variable por la primera palabra de su especificacion */
+static const char *det_clase(const char *spec)
+{
+    char w[16];
+    if (spec == NULL || sscanf(spec, "%15s", w) != 1) return "";
+    if (!strcmp(w, "cos") || !strcmp(w, "sin") || !strcmp(w, "alter")) return "seasonal";
+    if (!strcmp(w, "easter")) return "calendar";
+    if (!strcmp(w, "impulse") || !strcmp(w, "compimp") || !strcmp(w, "step") || !strcmp(w, "ramp"))
+        return "interv";
+    if (!strcmp(w, "trend")) return "trend";
+    return "";
+}
+/* Monta det_j y det_g. Llamar con las series leidas y n_trim ya calculado.
+   Devuelve 0, o 1 si un selector de -det no casa con nada (lo imprime).     */
+static int det_monta(void)
+{
+    char lista[DET_LISTA], *tok, *sig;
+    int  i, d;
+
+    for (i = 1; i <= n_ser; i++) {
+        det_j[i] = (unsigned char *)calloc((size_t)Tm[i].NdetVar + 2, 1);
+        det_g[i] = (unsigned char *)calloc((size_t)Tm[i].NdetVar + 2, 1);
+    }
+    snprintf(lista, sizeof lista, "%s", det_lista);
+    for (tok = lista; tok != NULL && *tok; tok = sig) {
+        int casa = 0;
+        const char *sel = tok, *ser = NULL;
+        char *c;
+        /* la coma separa selectores, salvo dentro de los corchetes de un nombre */
+        {   int hondo = 0;
+            for (c = tok; *c; c++) {
+                if (*c == '[') hondo++;
+                else if (*c == ']') hondo--;
+                else if (*c == ',' && hondo == 0) break;
+            }
+            if (*c == ',') { *c = 0; sig = c + 1; } else sig = NULL;
+        }
+        if (strcmp(sel, "none") == 0) continue;
+        if (strchr(sel, '[') == NULL && (c = strchr(tok, ':')) != NULL) { *c = 0; ser = tok; sel = c + 1; }
+        for (i = 1; i <= n_ser; i++) {
+            if (ser != NULL && strcmp(ser, Ts[i].name) != 0) continue;
+            for (d = 1; d <= Tm[i].NdetVar; d++) {
+                const char *sp = (Tm[i].detspec && Tm[i].detspec[d]) ? Tm[i].detspec[d] : "det";
+                int si = 0;
+                if (strcmp(sel, "all") == 0 || strcmp(sel, det_clase(sp)) == 0) si = 1;
+                else if (strchr(sel, '[') != NULL) {       /* un nombre: w0_SERIE[spec] */
+                    char nom[ESC_NAMELEN];
+                    const char *u = strchr(sel, '_');
+                    snprintf(nom, sizeof nom, "%s[%s]", Ts[i].name, sp);
+                    if (u != NULL && strcmp(u + 1, nom) == 0) si = 1;
+                }
+                if (si) { det_j[i][d] = 1; casa = 1; }
+            }
+        }
+        if (!casa && strcmp(sel, "all") != 0) {
+            printf("ERROR: -det: '%s%s%s' does not match any deterministic term.\n"
+                   "       Give all, none, a class (seasonal, calendar, interv, trend),\n"
+                   "       SERIES:class, or a coefficient's name as the output writes it,\n"
+                   "       for instance \"w0_IPC[step 8 1990]\".\n",
+                   ser ? ser : "", ser ? ":" : "", sel);
+            return 1;
+        }
+    }
+    for (i = 1; i <= n_ser; i++) {
+        int todo = det_base == 2 || (det_base == 0 && n_trim[i] > 0);
+        for (d = 1; d <= Tm[i].NdetVar; d++) det_g[i][d] = (unsigned char)(todo || det_j[i][d]);
+    }
+    return 0;
+}
 
 /* Cada modelo pierde tantas observaciones iniciales como el orden de su
    operador no estacionario. Todas acaban en la misma fecha (lo exige
@@ -190,8 +377,7 @@ static int esc_npar(void)
     int a, n = 0;
     if (!opt_fixarma)
         for (a = 1; a <= act_m; a++) n += esc_n_arma(act[a]);
-    if (opt_redet)
-        for (a = 1; a <= act_m; a++) n += n_det_free_params(&Tm[act[a]]);
+    for (a = 1; a <= act_m; a++) n += det_n(act[a]);
     for (a = 1; a <= act_m; a++) if (Tm[act[a]].Imu) n++;
     n += n_cross_free();
     n += act_m - 1;
@@ -208,8 +394,7 @@ static void esc_pack(real *x)
         idx += pack_ar_factors(&Tm[i], x, idx);
         idx += pack_ma_factors(&Tm[i], x, idx);
     }
-    if (opt_redet)
-        for (a = 1; a <= act_m; a++) idx += pack_det_params(&Tm[act[a]], x, idx);
+    for (a = 1; a <= act_m; a++) idx += det_pack(act[a], x, idx);
     for (a = 1; a <= act_m; a++) if (Tm[act[a]].Imu) x[idx++] = mu[act[a]];
     for (k = 1; k <= cx_p; k++)
         for (a = 1; a <= act_m; a++)
@@ -219,6 +404,9 @@ static void esc_pack(real *x)
         for (a = 1; a <= act_m; a++)
             for (b = 1; b <= act_m; b++)
                 if (a != b && free_ma(k, act[a], act[b])) x[idx++] = cMA[k][act[a]][act[b]];
+    for (a = 1; a <= act_m; a++)
+        for (b = 1; b <= act_m; b++)
+            if (a != b && free_a0(act[a], act[b])) x[idx++] = cA0[act[a]][act[b]];
     for (a = 2; a <= act_m; a++) x[idx++] = lvar[act[a]];
     if (!cx_diagcov)
         for (a = 2; a <= act_m; a++)
@@ -234,8 +422,7 @@ static void esc_unpack(real *x)
         unpack_ar_factors(&Tm[i], x, &idx);
         unpack_ma_factors(&Tm[i], x, &idx);
     }
-    if (opt_redet)
-        for (a = 1; a <= act_m; a++) unpack_det_params(&Tm[act[a]], x, &idx);
+    for (a = 1; a <= act_m; a++) det_unpack(act[a], x, &idx);
     for (a = 1; a <= act_m; a++) if (Tm[act[a]].Imu) mu[act[a]] = x[idx++];
     for (k = 1; k <= cx_p; k++)
         for (a = 1; a <= act_m; a++)
@@ -245,6 +432,9 @@ static void esc_unpack(real *x)
         for (a = 1; a <= act_m; a++)
             for (b = 1; b <= act_m; b++)
                 if (a != b && free_ma(k, act[a], act[b])) cMA[k][act[a]][act[b]] = x[idx++];
+    for (a = 1; a <= act_m; a++)
+        for (b = 1; b <= act_m; b++)
+            if (a != b && free_a0(act[a], act[b])) cA0[act[a]][act[b]] = x[idx++];
     for (a = 2; a <= act_m; a++) lvar[act[a]] = x[idx++];
     if (!cx_diagcov)
         for (a = 2; a <= act_m; a++)
@@ -313,11 +503,11 @@ static void esc_names(char (*names)[ESC_NAMELEN])
         name_factors(names, &idx, act[a], 1);
         name_factors(names, &idx, act[a], 0);
     }
-    if (opt_redet)
         for (a = 1; a <= act_m; a++) {
             struct Tusmodel *M = &Tm[act[a]];
             for (d = 1; d <= M->NdetVar; d++) {
                 const char *sp = (M->detspec && M->detspec[d]) ? M->detspec[d] : "det";
+                if (!det_on(act[a], d)) continue;
                 for (j = 0; j <= M->Nomega[d]; j++)
                     if (M->Imega[d][j] == 1)
                         snprintf(names[idx++], ESC_NAMELEN, "w%d_%s[%s]", j, Ts[act[a]].name, sp);
@@ -342,6 +532,10 @@ static void esc_names(char (*names)[ESC_NAMELEN])
                     i = act[a]; j = act[b];
                     snprintf(names[idx++], ESC_NAMELEN, "MA%d[%s<-%s]", k, Ts[i].name, Ts[j].name);
                 }
+    for (a = 1; a <= act_m; a++)
+        for (b = 1; b <= act_m; b++)
+            if (a != b && free_a0(act[a], act[b]))
+                snprintf(names[idx++], ESC_NAMELEN, "AR0[%s<-%s]", Ts[act[a]].name, Ts[act[b]].name);
     for (a = 2; a <= act_m; a++)
         snprintf(names[idx++], ESC_NAMELEN, "log(Q[%s]/Q[%s])", Ts[act[a]].name, Ts[act[1]].name);
     if (!cx_diagcov)
@@ -353,13 +547,638 @@ static void esc_names(char (*names)[ESC_NAMELEN])
 /* ------------------------------------------------------------------------- */
 /*  El cast: vector de parametros -> estructura VARMA                        */
 /* ------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------------- */
+/*  LA RUTA V (-route v): el vector primero, POR LA PUERTA                   */
+/*                                                                           */
+/*  La puerta es la de siempre: los univariantes tal cual, que dan la vara   */
+/*  de medir, la media, las deterministas y la serie estacionaria. Pasada,   */
+/*  el ARMA REGULAR de cada serie se sustituye por un AR(p)/MA(q) libre, con */
+/*  p y q los ordenes del vector: la matriz VARMA(p,q) entera es libre. Lo   */
+/*  que queda del univariante -- sus factores anuales y de frecuencia fija   */
+/*  -- multiplica la FILA entera, cruzados incluidos (el factor de fila de   */
+/*  Lutkepohl y Poskitt, como en la forma echelon del porte):                */
+/*      F_a(B) [Phi(B) w]_a = G_a(B) [Theta(B) a]_a                          */
+/*  La U y la V solo difieren en eso: que es lo propio y como se siembra.    */
+/*  Con el ajuste diagonal de despues (la V sin cruzados) como base del LR.  */
+/* ------------------------------------------------------------------------- */
+static int opt_route_v = 0;      /* -route v */
+/* -zero sobre lo PROPIO (ruta V): phi_SERIE[B^k] o theta_SERIE[B^k] a cero.
+   En la V todo coeficiente es libre, los propios incluidos, y la
+   simplificacion de Tiao y Box tambien es sobre ellos. En la U lo propio es
+   el univariante y sus ceros son de art. Es own_zeros del porte.           */
+static unsigned char v_zar[ESC_MAX + 1][ESC_MAXLAG + 1], v_zma[ESC_MAX + 1][ESC_MAXLAG + 1];
+static int v_nzeros = 0;
+static int v_on = 0;             /* la sustitucion ya esta hecha: el molde lleva el factor de fila */
+static int v_reg_ar[ESC_MAX + 1], v_reg_ma[ESC_MAX + 1];   /* grados regulares (tras sustituir) */
+static int v_fac_ar[ESC_MAX + 1], v_fac_ma[ESC_MAX + 1];   /* grados del factor de fila */
+static int v_uni_ar[ESC_MAX + 1], v_uni_ma[ESC_MAX + 1];   /* grados regulares del univariante */
+static int v_cero_ar[ESC_MAX + 1], v_cero_ma[ESC_MAX + 1]; /* con sus ceros no era admisible: en cero (BUG-0011) */
+static real own_ma_modulus(const real *c, int q);
+
+/* El modelo de la serie i con solo su parte regular (regular = 1) o solo el
+   resto, los factores anuales y de frecuencia fija (regular = 0): una copia
+   superficial con los otros factores a cero, para expandirla aparte.        */
+static struct Tusmodel v_parte(int i, int regular)
+{
+    struct Tusmodel M = Tm[i];
+    if (regular) { M.NumAr2 = M.NumMa2 = 0; M.NumAr1f = M.NumMa1f = 0; }
+    else         { M.NumAr1 = M.NumMa1 = 0; }
+    return M;
+}
+
+/* Un bloque regular (AR o MA) pasa a ser UN factor libre de orden k, con los
+   valores de c[1..k]. La forma es la del lector (read_arma_section).        */
+static void v_un_factor(int *Num, int **ord, real ***coef, int ***flag, int k, const real *c)
+{
+    int i, j;
+    for (i = 1; i <= *Num; i++) {
+        free_vector((*coef)[i], 0, (*ord)[i]);
+        free_ivector((*flag)[i], 0, (*ord)[i]);
+    }
+    if (*Num > 0) { free_ivector(*ord, 1, *Num); free(*coef + 1); free(*flag + 1); }
+    *Num = 0; *ord = NULL; *coef = NULL; *flag = NULL;
+    if (k <= 0) return;
+    *Num = 1;
+    *ord  = ivector(1, 1);  (*ord)[1] = k;
+    *coef = (real **)malloc(sizeof(real *)) - 1;
+    *flag = (int **)malloc(sizeof(int *)) - 1;
+    (*coef)[1] = vector(0, k);
+    (*flag)[1] = ivector(0, k);
+    (*coef)[1][0] = -1.0;  (*flag)[1][0] = 0;
+    for (j = 1; j <= k; j++) { (*coef)[1][j] = c[j]; (*flag)[1][j] = 1; }
+}
+
+/* La sustitucion. Lo propio arranca en los polinomios regulares del
+   univariante si caben en p (en q); si no, en cero.                         */
+static void v_sustituye(int pc, int qc)
+{
+    int i, k;
+    for (i = 1; i <= n_ser; i++) {
+        /* los ordenes propios: los del vector, o el indice de la fila */
+        int p = ech_on ? ech_n[i] : pc, q = ech_on ? ech_n[i] : qc;
+        struct Tusmodel R = v_parte(i, 1), F = v_parte(i, 0);
+        int   da = total_ar_order(&R), dm = total_ma_order(&R);
+        real *ca = vector(0, p > da ? p : da), *cm = vector(0, q > dm ? q : dm);
+        for (k = 0; k <= (p > da ? p : da); k++) ca[k] = 0.0;
+        for (k = 0; k <= (q > dm ? q : dm); k++) cm[k] = 0.0;
+        if (da > 0) expand_ar_factors(&R, ca, da);
+        if (dm > 0) expand_ma_factors(&R, cm, dm);
+        if (da > p) for (k = 0; k <= da; k++) ca[k] = 0.0;
+        if (dm > q) for (k = 0; k <= dm; k++) cm[k] = 0.0;
+        v_uni_ar[i] = da;  v_uni_ma[i] = dm;
+        v_fac_ar[i] = total_ar_order(&F);  v_fac_ma[i] = total_ma_order(&F);
+        v_un_factor(&Tm[i].NumAr1, &Tm[i].p1, &Tm[i].Ar1, &Tm[i].Ia1, p, ca);
+        v_un_factor(&Tm[i].NumMa1, &Tm[i].q1, &Tm[i].Ma1, &Tm[i].Im1, q, cm);
+        v_reg_ar[i] = p;  v_reg_ma[i] = q;
+        for (k = 1; k <= p && k <= ESC_MAXLAG; k++)
+            if (v_zar[i][k]) { Tm[i].Ia1[1][k] = 0; Tm[i].Ar1[1][k] = 0.0; }
+        for (k = 1; k <= q && k <= ESC_MAXLAG; k++)
+            if (v_zma[i][k]) { Tm[i].Im1[1][k] = 0; Tm[i].Ma1[1][k] = 0.0; }
+        /* BUG-0011: los ceros se aplican al arranque, y lo que queda del
+           univariante puede no ser estacionario (o invertible). Entonces lo
+           propio arranca en cero, como cuando el univariante no cabe.     */
+        v_cero_ar[i] = v_cero_ma[i] = 0;
+        {   int za = 0, zm = 0;
+            for (k = 1; k <= p && k <= ESC_MAXLAG; k++) za |= v_zar[i][k];
+            for (k = 1; k <= q && k <= ESC_MAXLAG; k++) zm |= v_zma[i][k];
+        if (za && da > 0 && da <= p && own_ma_modulus(Tm[i].Ar1[1], p) >= 1.0) {
+            for (k = 1; k <= p; k++) Tm[i].Ar1[1][k] = 0.0;
+            v_cero_ar[i] = 1;
+        }
+        if (zm && dm > 0 && dm <= q && own_ma_modulus(Tm[i].Ma1[1], q) >= 1.0) {
+            for (k = 1; k <= q; k++) Tm[i].Ma1[1][k] = 0.0;
+            v_cero_ma[i] = 1;
+        }
+        }
+        ar_deg[i] = total_ar_order(&Tm[i]);
+        ma_deg[i] = total_ma_order(&Tm[i]);
+        free_vector(ca, 0, p > da ? p : da);
+        free_vector(cm, 0, q > dm ? q : dm);
+    }
+    v_on = 1;
+}
+
+/* La fila a de un polinomio matricial C(B) = I - SUM c_k B^k (k = 1..K, en
+   la convencion de elf) por su factor escalar F(B) = 1 - SUM f_j B^j
+   (j = 1..d). El resultado, en la misma convencion, ocupa hasta K + d.      */
+static void v_fila_por_factor(real ***c, int a, int m, int K, const real *f, int d, const real *c0)
+{
+    int  l, j, b;
+    real **n = matrix(1, K + d, 1, m);
+    for (l = 1; l <= K + d; l++)
+        for (b = 1; b <= m; b++) {
+            real s = (l <= K) ? c[l][a][b] : 0.0;
+            for (j = 1; j <= d && j <= l; j++) {
+                int  r = l - j;                    /* el retardo de C que toca */
+                /* el retardo 0 de la fila es el de A_0: e_a - C_0[a] */
+                real cr = (r == 0) ? ((a == b ? 1.0 : 0.0) - (c0 ? c0[b] : 0.0))
+                                   : (r <= K ? -c[r][a][b] : 0.0);
+                s += f[j] * cr;
+            }
+            n[l][b] = s;
+        }
+    for (l = 1; l <= K + d; l++)
+        for (b = 1; b <= m; b++) c[l][a][b] = n[l][b];
+    free_matrix(n, 1, K + d, 1, m);
+}
+
+
+/* ------------------------------------------------------------------------- */
+/*  -echelon search: LA BUSQUEDA DE LOS INDICES DE KRONECKER                 */
+/*                                                                           */
+/*  Lutkepohl y Poskitt (1996, seccion 3), etapas I y II; es echelon.search  */
+/*  del porte (drvarma-python, echelon.py), operacion por operacion.         */
+/*   Etapa I   un VAR(h) largo por minimos cuadrados, h por AIC hasta        */
+/*             (log T)^1.5: sus residuos hacen de innovaciones.              */
+/*   Etapa II  por cada candidato n, minimos cuadrados fila a fila sobre     */
+/*               w_t = (I - A_0)(w_t - e_t) - SUM A_k w_t-k + SUM M_k e_t-k  */
+/*             y el criterio log|Sigma(n)| + c_T dim(n) / T, con             */
+/*             c_T = log T (SC) o 2 log log T (HQ). Despues, una ronda de la */
+/*             correccion de Hannan y Kavalieris (1984): los residuos se     */
+/*             recalculan con el modelo recien ajustado (sus raices          */
+/*             recogidas dentro) y se repite la etapa II.                    */
+/*   La busqueda  todos los n de {0..n_max}^m mientras no pasen de 256; si   */
+/*             no, los dos pasos de Hannan y Kavalieris.                     */
+/*  Con factor de fila, la fila r se ajusta sobre (F_r/G_r)(B) w.            */
+/*  Solo da la tabla: no estima por maxima verosimilitud.                    */
+/* ------------------------------------------------------------------------- */
+#define ES_FULL_MAX 256
+typedef struct {
+    int    n[ESC_MAX + 1];
+    int    dim, T, p;
+    double logdet;
+    double ***A, ***M;          /* [k][r][c], k = 0..p, 0-based; A[0] = M[0] = A_0 */
+    double S[ESC_MAX + 1][ESC_MAX + 1];    /* la covarianza de los residuos */
+} EsFit;
+
+static int      es_m, es_T;
+static int      es_modelo = 0;  /* 1: la etapa II deja fuera lo que el modelo no tiene libre (-links, -zero) */
+static double **es_wd;          /* la serie estacionaria, centrada: [t][c] */
+static double **es_f, **es_g;   /* los factores de fila: es_f[r][1..es_df[r]] */
+static int     *es_df, *es_dg;
+
+static double **es_mat(int r, int c)
+{
+    int i;
+    double **a = (double **)calloc((size_t)(r > 0 ? r : 1), sizeof(double *));
+    for (i = 0; i < r; i++) a[i] = (double *)calloc((size_t)(c > 0 ? c : 1), sizeof(double));
+    return a;
+}
+static void es_free_mat(double **a, int r) { int i; for (i = 0; i < r; i++) free(a[i]); free(a); }
+static double ***es_ten(int k, int m)
+{
+    int i;
+    double ***a = (double ***)calloc((size_t)k, sizeof(double **));
+    for (i = 0; i < k; i++) a[i] = es_mat(m, m);
+    return a;
+}
+static void es_free_ten(double ***a, int k, int m) { int i; for (i = 0; i < k; i++) es_free_mat(a[i], m); free(a); }
+
+/* minimos cuadrados: b = argmin |y - X b|, u los residuos. X[fila][col].
+   Por la descomposicion en valores singulares de X (no por las ecuaciones
+   normales, que elevan al cuadrado el numero de condicion): en los
+   candidatos que sobran los regresores son casi colineales, y los
+   coeficientes -- de los que salen las raices y la correccion de Hannan y
+   Kavalieris -- solo quedan determinados asi. Es el lstsq del porte, con su
+   umbral: los valores singulares por debajo de eps * max(n, k) * el mayor
+   se dan por cero (la solucion de norma minima).                           */
+static void es_ls(double **X, const double *y, int n, int k, double *b, double *u)
+{
+    int i, j, r;
+    if (k > 0) {
+        real **a = matrix(1, n, 1, k), **v = matrix(1, k, 1, k), *sv = vector(1, k);
+        double smax = 0.0, tol;
+        for (r = 0; r < n; r++) for (i = 0; i < k; i++) a[r + 1][i + 1] = X[r][i];
+        svdcp(a, n, k, sv, v);
+        for (j = 1; j <= k; j++) if (sv[j] > smax) smax = sv[j];
+        tol = 2.220446049250313e-16 * (n > k ? n : k) * smax;
+        for (i = 0; i < k; i++) b[i] = 0.0;
+        for (j = 1; j <= k; j++) {
+            double s = 0.0;
+            if (sv[j] <= tol) continue;
+            for (r = 0; r < n; r++) s += a[r + 1][j] * y[r];
+            s /= sv[j];
+            for (i = 0; i < k; i++) b[i] += v[i + 1][j] * s;
+        }
+        free_vector(sv, 1, k); free_matrix(v, 1, k, 1, k); free_matrix(a, 1, n, 1, k);
+    }
+    for (r = 0; r < n; r++) {
+        double s = y[r];
+        for (i = 0; i < k; i++) s -= X[r][i] * b[i];
+        u[r] = s;
+    }
+}
+/* log|S| de una matriz simetrica definida positiva (Cholesky); -inf si no lo es */
+static double es_logdet(double **S, int m)
+{
+    double **L = es_mat(m, m), ld = 0.0;
+    int i, j, k, mal = 0;
+    for (i = 0; i < m && !mal; i++)
+        for (j = 0; j <= i; j++) {
+            double s = S[i][j];
+            for (k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+            if (i == j) {
+                if (s <= 0.0) { mal = 1; break; }
+                L[i][i] = sqrt(s);  ld += 2.0 * log(L[i][i]);
+            } else L[i][j] = s / L[j][j];
+        }
+    es_free_mat(L, m);
+    return mal ? -HUGE_VAL : ld;
+}
+/* (F/G)(B) de una columna, con los valores previos a la muestra a cero */
+static void es_filtra(const double *x, int T, const double *f, int df, const double *g, int dg, double *z)
+{
+    int t, j;
+    for (t = 0; t < T; t++) {
+        double s = x[t];
+        for (j = 1; j <= df && j <= t; j++) s -= f[j] * x[t - j];
+        z[t] = s;
+    }
+    if (dg > 0)
+        for (t = 1; t < T; t++)
+            for (j = 1; j <= dg && j <= t; j++) z[t] += g[j] * z[t - j];
+}
+/* Etapa I: el VAR(h) por minimos cuadrados (con constante) en t = t0..T-1.
+   Devuelve log|Sigma|; si e != NULL, sus residuos en e[t][c] (t >= t0).   */
+static double es_var(double **wraw, int h, int t0, double **e)
+{
+    int    m = es_m, T = es_T, n = T - t0, k = 1 + h * m, r, c, j, l;
+    double **X = es_mat(n, k), *y = (double *)calloc((size_t)n, sizeof(double));
+    double *b = (double *)calloc((size_t)k, sizeof(double)), **U = es_mat(n, m), **S = es_mat(m, m), ld;
+    for (r = 0; r < n; r++) {
+        X[r][0] = 1.0;
+        for (l = 1; l <= h; l++)
+            for (c = 0; c < m; c++) X[r][1 + (l - 1) * m + c] = wraw[t0 + r - l][c];
+    }
+    for (c = 0; c < m; c++) {
+        double *u = (double *)calloc((size_t)n, sizeof(double));
+        for (r = 0; r < n; r++) y[r] = wraw[t0 + r][c];
+        es_ls(X, y, n, k, b, u);
+        for (r = 0; r < n; r++) U[r][c] = u[r];
+        free(u);
+    }
+    for (c = 0; c < m; c++)
+        for (j = 0; j < m; j++) {
+            double s = 0.0;
+            for (r = 0; r < n; r++) s += U[r][c] * U[r][j];
+            S[c][j] = s / n;
+        }
+    ld = es_logdet(S, m);
+    if (e) for (r = 0; r < n; r++) for (c = 0; c < m; c++) e[t0 + r][c] = U[r][c];
+    es_free_mat(S, m); es_free_mat(U, n); free(b); free(y); es_free_mat(X, n);
+    return ld;
+}
+static int es_nrc(const int *n, int r, int c)
+{
+    int a = (c < r) ? n[r] + 1 : n[r];
+    return a < n[c] ? a : n[c];
+}
+static int es_dim(const int *n, int m)
+{
+    int r, c, d = 0;
+    for (r = 0; r < m; r++)
+        for (c = 0; c < m; c++)
+            d += (r == c ? n[r] : es_nrc(n, r, c)) + n[r];
+    return d;
+}
+/* Etapa II para los indices n (0-based), con las innovaciones E[t][c]
+   (validas en t >= h), sobre t = t0..T-1.                                  */
+static void es_stage2(const int *n, double **E, int t0, EsFit *F)
+{
+    int    m = es_m, T = es_T, nt = T - t0, p = 0, r, c, k, j, d = 0;
+    double **U = es_mat(nt, m), **S = es_mat(m, m), **z = es_mat(m, T);
+    for (r = 0; r < m; r++) { F->n[r] = n[r]; if (n[r] > p) p = n[r]; }
+    F->p = p;
+    F->A = es_ten(p + 1, m);  F->M = es_ten(p + 1, m);
+    for (r = 0; r < m; r++) F->A[0][r][r] = 1.0;
+    for (r = 0; r < m; r++) {
+        int     ncol = 0, tipo[4 * ESC_MAX * (ESC_MAXLAG + 2)], lag[4 * ESC_MAX * (ESC_MAXLAG + 2)], col[4 * ESC_MAX * (ESC_MAXLAG + 2)];
+        double **X, *y, *b, *u, *x = (double *)calloc((size_t)T, sizeof(double));
+        for (c = 0; c < m; c++) {                  /* todas las series por el factor de ESTA fila */
+            for (j = 0; j < T; j++) x[j] = es_wd[j][c];
+            es_filtra(x, T, es_f[r], es_df[r], es_g[r], es_dg[r], z[c]);
+        }
+        free(x);
+        for (c = 0; c < m; c++) {
+            int k0 = (c == r) ? 1 : n[r] - es_nrc(n, r, c) + 1;
+            for (k = k0; k <= n[r]; k++) {
+                if (es_modelo && c != r && !(k == 0 ? free_a0(r + 1, c + 1) : free_ar(k, r + 1, c + 1))) continue;
+                if (es_modelo && c == r && k <= ESC_MAXLAG && v_zar[r + 1][k]) continue;
+                tipo[ncol] = 0; lag[ncol] = k; col[ncol++] = c;
+            }
+        }
+        for (c = 0; c < m; c++)
+            for (k = 1; k <= n[r]; k++) {
+                if (es_modelo && c != r && !free_ma(k, r + 1, c + 1)) continue;
+                if (es_modelo && c == r && k <= ESC_MAXLAG && v_zma[r + 1][k]) continue;
+                tipo[ncol] = 1; lag[ncol] = k; col[ncol++] = c;
+            }
+        X = es_mat(nt, ncol);
+        y = (double *)calloc((size_t)nt, sizeof(double));
+        b = (double *)calloc((size_t)(ncol > 0 ? ncol : 1), sizeof(double));
+        u = (double *)calloc((size_t)nt, sizeof(double));
+        for (j = 0; j < nt; j++) {
+            int t = t0 + j;
+            y[j] = z[r][t];
+            for (k = 0; k < ncol; k++)
+                X[j][k] = tipo[k] ? E[t - lag[k]][col[k]]
+                        : (lag[k] == 0 ? z[col[k]][t] - E[t][col[k]] : z[col[k]][t - lag[k]]);
+        }
+        es_ls(X, y, nt, ncol, b, u);
+        for (j = 0; j < nt; j++) U[j][r] = u[j];
+        for (k = 0; k < ncol; k++) {
+            if (tipo[k]) F->M[lag[k]][r][col[k]] = b[k];
+            else         F->A[lag[k]][r][col[k]] = -b[k];
+        }
+        d += ncol;
+        free(u); free(b); free(y); es_free_mat(X, nt);
+    }
+    for (r = 0; r < m; r++) for (c = 0; c < m; c++) F->M[0][r][c] = F->A[0][r][c];
+    for (r = 0; r < m; r++)
+        for (c = 0; c < m; c++) {
+            double s = 0.0;
+            for (j = 0; j < nt; j++) s += U[j][r] * U[j][c];
+            S[r][c] = s / nt;
+        }
+    F->logdet = es_logdet(S, m);
+    F->dim = d;  F->T = nt;
+    for (r = 0; r < m; r++) for (c = 0; c < m; c++) F->S[r][c] = S[r][c];
+    es_free_mat(z, m); es_free_mat(S, m); es_free_mat(U, nt);
+}
+static void es_free_fit(EsFit *F)
+{
+    if (F->A) es_free_ten(F->A, F->p + 1, es_m);
+    if (F->M) es_free_ten(F->M, F->p + 1, es_m);
+    F->A = F->M = NULL;
+}
+/* X = A_0^-1 B, con A_0 triangular inferior de diagonal unidad */
+static void es_a0inv(double **A0, double **B, double **X, int m)
+{
+    int r, c, j;
+    for (r = 0; r < m; r++)
+        for (j = 0; j < m; j++) {
+            double s = B[r][j];
+            for (c = 0; c < r; c++) s -= A0[r][c] * X[c][j];
+            X[r][j] = s;
+        }
+}
+/* la mayor raiz inversa de I - SUM C_k z^k, C_k = -A_0^-1 P_k (k = 1..p) */
+static double es_raiz(double **A0, double ***P, int p)
+{
+    int    m = es_m, k, r, c, i;
+    real ***th, *wr, *wi, *wm;
+    double **X, mx = 0.0;
+    int    ifc = 0;
+    if (p < 1) return 0.0;
+    th = tensor(0, p, 1, m, 1, m);
+    X = es_mat(m, m);
+    for (k = 1; k <= p; k++) {
+        es_a0inv(A0, P[k], X, m);
+        for (r = 0; r < m; r++) for (c = 0; c < m; c++) th[k][r + 1][c + 1] = -X[r][c];
+    }
+    wr = vector(1, m * p); wi = vector(1, m * p); wm = vector(1, m * p);
+    chekma(m, p, th, wr, wi, wm, &ifc);
+    for (i = 1; i <= m * p; i++) if (wm[i] > mx) mx = wm[i];
+    free_vector(wm, 1, m * p); free_vector(wi, 1, m * p); free_vector(wr, 1, m * p);
+    es_free_mat(X, m); free_tensor(th, 0, p, 1, m, 1, m);
+    return mx;
+}
+/* recoge dentro: A_k por lambda_A^k y M_k por lambda_M^k si la mayor raiz
+   inversa pasa de rho. Devuelve las lambdas.                               */
+static void es_recoge(EsFit *F, double rho, double *la, double *lm)
+{
+    int    m = es_m, k, r, c;
+    double ra = es_raiz(F->A[0], F->A, F->p), rm = es_raiz(F->A[0], F->M, F->p);
+    *la = ra >= rho ? rho / ra : 1.0;
+    *lm = rm >= rho ? rho / rm : 1.0;
+    for (k = 1; k <= F->p; k++)
+        for (r = 0; r < m; r++)
+            for (c = 0; c < m; c++) {
+                F->A[k][r][c] *= pow(*la, k);
+                F->M[k][r][c] *= pow(*lm, k);
+            }
+}
+/* las innovaciones del modelo echelon sobre la serie centrada, valores
+   previos a cero: A_0 e_t = A_0 w_t + SUM A'_k w_t-k - SUM M'_k e_t-k, con
+   A' y M' las filas por sus factores                                       */
+static void es_residuos(const EsFit *F, double **e)
+{
+    int    m = es_m, T = es_T, p = F->p, K, k, r, c, j, t, dmax = 0;
+    double ***A, ***M, **X = es_mat(m, m);
+    for (r = 0; r < m; r++) {
+        if (es_df[r] > dmax) dmax = es_df[r];
+        if (es_dg[r] > dmax) dmax = es_dg[r];
+    }
+    K = p + dmax;
+    A = es_ten(K + 1, m);  M = es_ten(K + 1, m);
+    for (k = 0; k <= K; k++)
+        for (r = 0; r < m; r++)
+            for (c = 0; c < m; c++) {
+                double a = k <= p ? F->A[k][r][c] : 0.0, b = k <= p ? F->M[k][r][c] : 0.0;
+                for (j = 1; j <= es_df[r] && j <= k; j++) if (k - j <= p) a -= es_f[r][j] * F->A[k - j][r][c];
+                for (j = 1; j <= es_dg[r] && j <= k; j++) if (k - j <= p) b -= es_g[r][j] * F->M[k - j][r][c];
+                A[k][r][c] = a;  M[k][r][c] = b;
+            }
+    for (k = 1; k <= K; k++) {                 /* A_0^-1 A'_k y A_0^-1 M'_k */
+        es_a0inv(F->A[0], A[k], X, m);
+        for (r = 0; r < m; r++) for (c = 0; c < m; c++) A[k][r][c] = X[r][c];
+        es_a0inv(F->A[0], M[k], X, m);
+        for (r = 0; r < m; r++) for (c = 0; c < m; c++) M[k][r][c] = X[r][c];
+    }
+    for (t = 0; t < T; t++)
+        for (r = 0; r < m; r++) {
+            double s = es_wd[t][r];
+            for (k = 1; k <= K && k <= t; k++)
+                for (c = 0; c < m; c++) s += A[k][r][c] * es_wd[t - k][c] - M[k][r][c] * e[t - k][c];
+            e[t][r] = s;
+        }
+    es_free_ten(M, K + 1, m); es_free_ten(A, K + 1, m); es_free_mat(X, m);
+}
+/* etapa II y una ronda de la correccion de Hannan y Kavalieris */
+static void es_refinada(const int *n, double **E1, int h, int t0, EsFit *F)
+{
+    EsFit    G;
+    double   la, lm, **e = es_mat(es_T, es_m);
+    int      t, c;
+    memset(&G, 0, sizeof G);
+    es_stage2(n, E1, t0, &G);
+    es_recoge(&G, 0.95, &la, &lm);
+    es_residuos(&G, e);
+    for (t = 0; t < h; t++) for (c = 0; c < es_m; c++) e[t][c] = 0.0;   /* no se usan */
+    es_free_fit(&G);
+    es_stage2(n, e, t0, F);
+    es_free_mat(e, es_T);
+}
+static double es_crit(const EsFit *F, int sc)
+{
+    double cT = sc ? log((double)F->T) : 2.0 * log(log((double)F->T));
+    return F->logdet + cT * F->dim / F->T;
+}
+
+/* Los datos de las dos etapas: la serie estacionaria (centrada para la II),
+   los factores de fila del estado actual, y la etapa I. Devuelve las
+   innovaciones E[t][c] del VAR(h) largo (validas en t >= h).               */
+static double **es_etapa1(double ***wraw_out, int *h_out, int *hmax_out, int *dmax_out)
+{
+    int     m = n_ser, T = n_stat, i, j, t, c, h, h_max, dmax = 0;
+    double **wraw, **E, *aic;
+
+    es_m = m;  es_T = T;
+    wraw = es_mat(T, m);  es_wd = es_mat(T, m);
+    for (c = 0; c < m; c++) {
+        double s = 0.0;
+        for (t = 0; t < T; t++) { wraw[t][c] = w[c + 1][t + 1]; s += wraw[t][c]; }
+        for (t = 0; t < T; t++) es_wd[t][c] = wraw[t][c] - s / T;
+    }
+    es_f = (double **)calloc((size_t)m, sizeof(double *));  es_g = (double **)calloc((size_t)m, sizeof(double *));
+    es_df = (int *)calloc((size_t)m, sizeof(int));          es_dg = (int *)calloc((size_t)m, sizeof(int));
+    for (i = 0; i < m; i++) {
+        struct Tusmodel M = v_parte(i + 1, 0);
+        real *v;
+        es_df[i] = total_ar_order(&M);  es_dg[i] = total_ma_order(&M);
+        es_f[i] = (double *)calloc((size_t)es_df[i] + 2, sizeof(double));
+        es_g[i] = (double *)calloc((size_t)es_dg[i] + 2, sizeof(double));
+        if (es_df[i] > 0) { v = vector(1, es_df[i]); expand_ar_factors(&M, v, es_df[i]);
+                            for (j = 1; j <= es_df[i]; j++) es_f[i][j] = v[j]; free_vector(v, 1, es_df[i]); }
+        if (es_dg[i] > 0) { v = vector(1, es_dg[i]); expand_ma_factors(&M, v, es_dg[i]);
+                            for (j = 1; j <= es_dg[i]; j++) es_g[i][j] = v[j]; free_vector(v, 1, es_dg[i]); }
+        if (es_df[i] > dmax) dmax = es_df[i];
+        if (es_dg[i] > dmax) dmax = es_dg[i];
+    }
+    h_max = (int)pow(log((double)T), 1.5);
+    { int tope = (T - 1) / (m + 1) - 1; if (h_max > tope) h_max = tope; if (h_max < 1) h_max = 1; }
+    aic = (double *)calloc((size_t)h_max + 1, sizeof(double));
+    h = 1;
+    for (i = 1; i <= h_max; i++) {
+        aic[i] = es_var(wraw, i, h_max, NULL) + 2.0 * i * m * m / (double)(T - h_max);
+        if (aic[i] < aic[h]) h = i;
+    }
+    free(aic);
+    E = es_mat(T, m);
+    es_var(wraw, h, h, E);
+    *wraw_out = wraw;  *h_out = h;  *hmax_out = h_max;  *dmax_out = dmax;
+    return E;
+}
+static void es_cierra(double **E, double **wraw)
+{
+    int i;
+    es_free_mat(E, es_T);
+    for (i = 0; i < es_m; i++) { free(es_f[i]); free(es_g[i]); }
+    free(es_f); free(es_g); free(es_df); free(es_dg);
+    es_free_mat(es_wd, es_T); es_free_mat(wraw, es_T);
+}
+
+/* La busqueda. Devuelve 0, o 1 si la muestra no da. Escribe la tabla.      */
+static int ech_search(FILE *out, int n_max, int sc)
+{
+    int     m = n_ser, T = n_stat, h_max, h, t0, i, t, c, j, dmax = 0, nfit = 0, cap, lleno, f;
+    double **wraw, **E, *aic, best;
+    EsFit  *fits;
+    int     elegido = -1, otro = -1;
+
+    (void)t; (void)c;
+    E = es_etapa1(&wraw, &h, &h_max, &dmax);
+    aic = NULL;
+    t0 = h + n_max + dmax;
+    { int nn[ESC_MAX + 1]; for (i = 0; i < m; i++) nn[i] = n_max;
+      if (T - t0 < 2 * es_dim(nn, m) / m + 10) {
+          for (f = 0; f < 2; f++)
+              fprintf(f ? out : stdout, "ERROR: %d observations are too few for a largest index of %d with a "
+                                        "VAR(%d) first stage\n", T, n_max, h);
+          return 1;
+      } }
+    cap = 1; lleno = 1;
+    for (i = 0; i < m; i++) { if (cap > ES_FULL_MAX) { lleno = 0; break; } cap *= (n_max + 1); }
+    if (cap > ES_FULL_MAX) lleno = 0;
+    if (!lleno) cap = (n_max + 1) + m * (n_max + 1) + 2;
+    fits = (EsFit *)calloc((size_t)cap, sizeof(EsFit));
+
+    if (lleno) {
+        int n[ESC_MAX + 1];
+        for (i = 0; i < m; i++) n[i] = 0;
+        for (;;) {
+            es_refinada(n, E, h, t0, &fits[nfit++]);
+            for (i = m - 1; i >= 0; i--) { if (++n[i] <= n_max) break; n[i] = 0; }   /* el ultimo corre mas */
+            if (i < 0) break;
+        }
+        for (i = 0; i < nfit; i++)
+            if (elegido < 0 || es_crit(&fits[i], sc) < es_crit(&fits[elegido], sc)) elegido = i;
+    } else {                                   /* Hannan y Kavalieris: dos pasos */
+        int n[ESC_MAX + 1], cur;
+        for (j = 0; j <= n_max; j++) {
+            for (i = 0; i < m; i++) n[i] = j;
+            es_refinada(n, E, h, t0, &fits[nfit++]);
+            if (elegido < 0 || es_crit(&fits[nfit - 1], sc) < es_crit(&fits[elegido], sc)) elegido = nfit - 1;
+        }
+        cur = elegido;
+        for (i = 0; i < m; i++)
+            for (;;) {
+                if (fits[cur].n[i] == 0) break;
+                int ya = -1, l;
+                for (j = 0; j < m; j++) n[j] = fits[cur].n[j];
+                n[i]--;
+                for (l = 0; l < nfit && ya < 0; l++) {       /* un candidato no se ajusta dos veces */
+                    int ig = 1;
+                    for (j = 0; j < m; j++) if (fits[l].n[j] != n[j]) ig = 0;
+                    if (ig) ya = l;
+                }
+                if (ya < 0) { es_refinada(n, E, h, t0, &fits[nfit]); ya = nfit++; }
+                if (es_crit(&fits[ya], sc) < es_crit(&fits[cur], sc)) cur = ya; else break;
+            }
+        elegido = cur;
+    }
+    for (i = 0; i < nfit; i++)
+        if (otro < 0 || es_crit(&fits[i], !sc) < es_crit(&fits[otro], !sc)) otro = i;
+    best = es_crit(&fits[elegido], sc);
+    (void)best;
+
+    for (f = 0; f < 2; f++) {
+        FILE *o = f ? out : stdout;
+        fprintf(o, "=============================================================\n");
+        fprintf(o, "  THE ECHELON INDEX SEARCH (Lutkepohl and Poskitt 1996, stages I-II)\n");
+        fprintf(o, "=============================================================\n");
+        fprintf(o, "  Stage I: a long VAR(%d) by least squares, its order by AIC up to %d.\n", h, h_max);
+        fprintf(o, "  Stage II: least squares per candidate, with one round of Hannan and\n");
+        fprintf(o, "  Kavalieris' correction, on the same %d observations for all of them.\n", fits[0].T);
+        if (dmax > 0)
+            fprintf(o, "  Each row is fitted on the series filtered by its row factor (the\n"
+                       "  univariate model's seasonal and fixed-frequency factors).\n");
+        fprintf(o, "  %s, %d candidates.\n", lleno ? "Every candidate" : "Hannan and Kavalieris' two steps", nfit);
+        fprintf(o, "  Series, in order:");
+        for (i = 1; i <= m; i++) fprintf(o, " %s", Ts[i].name);
+        fprintf(o, "   (the order is part of the echelon form)\n\n");
+        fprintf(o, "  %-14s %5s %14s %14s %14s\n", "indices", "dim", "log|S|", "HQ", "SC");
+        for (i = 0; i < nfit; i++) {
+            char nb[64] = "";
+            for (j = 0; j < m; j++) snprintf(nb + strlen(nb), sizeof nb - strlen(nb), "%s%d", j ? "," : "", fits[i].n[j]);
+            fprintf(o, "  %-14s %5d %14.6f %14.6f %14.6f%s\n", nb, fits[i].dim, fits[i].logdet,
+                    es_crit(&fits[i], 0), es_crit(&fits[i], 1), i == elegido ? "  <-" : "");
+        }
+        fprintf(o, "\n  Chosen by %s:", sc ? "SC" : "HQ");
+        for (j = 0; j < m; j++) fprintf(o, "%s%d", j ? "," : " ", fits[elegido].n[j]);
+        fprintf(o, "      (by %s:", sc ? "HQ" : "SC");
+        for (j = 0; j < m; j++) fprintf(o, "%s%d", j ? "," : " ", fits[otro].n[j]);
+        fprintf(o, ")\n  This is an identification by least squares: the model is then fitted by\n"
+                   "  exact maximum likelihood with -echelon and those indices.\n\n");
+    }
+    for (i = 0; i < nfit; i++) es_free_fit(&fits[i]);
+    free(fits); free(aic);
+    es_cierra(E, wraw);
+    return 0;
+}
+
 static void orders(int *P, int *Q)
 {
     int a;
     *P = cx_p; *Q = cx_q;
     for (a = 1; a <= act_m; a++) {
-        if (ar_deg[act[a]] > *P) *P = ar_deg[act[a]];
-        if (ma_deg[act[a]] > *Q) *Q = ma_deg[act[a]];
+        int i = act[a], da = ar_deg[i], dm = ma_deg[i];
+        if (v_on) {              /* la fila entera por su factor */
+            da = (v_reg_ar[i] > cx_p ? v_reg_ar[i] : cx_p) + v_fac_ar[i];
+            dm = (v_reg_ma[i] > cx_q ? v_reg_ma[i] : cx_q) + v_fac_ma[i];
+        }
+        if (da > *P) *P = da;
+        if (dm > *Q) *Q = dm;
     }
     if (*P < 1) *P = 1;             /* elf exige p >= 1 */
 }
@@ -367,6 +1186,7 @@ static void orders(int *P, int *Q)
 static void shootx_esc(real *x, struct Tvarma *armax, int *ifaultx, int firstx, int lastx)
 {
     int m = act_m, P, Q, a, b, k, t;
+    real c0[ESC_MAX + 1][ESC_MAX + 1];           /* C_0 de las series activas */
 
     *ifaultx = 0;
     orders(&P, &Q);
@@ -388,13 +1208,17 @@ static void shootx_esc(real *x, struct Tvarma *armax, int *ifaultx, int firstx, 
 
     esc_unpack(x);
 
-    for (a = 1; a <= m; a++) {
-        if (invalid_fixfreq(&Tm[act[a]])) { *ifaultx = 6; goto fin; }
-        if (opt_redet && unstable_delta(&Tm[act[a]])) { *ifaultx = 6; goto fin; }
+    {   int libres = 0;
+        for (a = 1; a <= m; a++) {
+            int nd = det_n(act[a]);
+            if (invalid_fixfreq(&Tm[act[a]])) { *ifaultx = 6; goto fin; }
+            if (nd > 0 && unstable_delta(&Tm[act[a]])) { *ifaultx = 6; goto fin; }
+            libres += nd;
+        }
+        /* Con deterministas libres, la serie estacionaria depende de los
+           parametros: se rehace. n_stat no cambia (depende solo del operador). */
+        if (libres > 0 && build_stationary() != 0) { *ifaultx = 6; goto fin; }
     }
-    /* Con las deterministas libres, la serie estacionaria depende de los
-       parametros: se rehace. n_stat no cambia (depende solo del operador). */
-    if (opt_redet && build_stationary() != 0) { *ifaultx = 6; goto fin; }
 
     for (k = 0; k <= P; k++)
         for (a = 1; a <= m; a++)
@@ -408,17 +1232,21 @@ static void shootx_esc(real *x, struct Tvarma *armax, int *ifaultx, int firstx, 
        Phi(B) = I - SUM phi_k B^k.                                         */
     for (a = 1; a <= m; a++) {
         int i = act[a];
-        if (ar_deg[i] > 0) {
-            real *ph = vector(1, ar_deg[i]);
-            expand_ar_factors(&Tm[i], ph, ar_deg[i]);
-            for (k = 1; k <= ar_deg[i]; k++) armax->phi[k][a][a] = ph[k];
-            free_vector(ph, 1, ar_deg[i]);
+        /* en la ruta V la diagonal lleva solo lo regular; el resto del
+           univariante multiplica la fila mas abajo */
+        struct Tusmodel M = v_on ? v_parte(i, 1) : Tm[i];
+        int da = v_on ? v_reg_ar[i] : ar_deg[i], dm = v_on ? v_reg_ma[i] : ma_deg[i];
+        if (da > 0) {
+            real *ph = vector(1, da);
+            expand_ar_factors(&M, ph, da);
+            for (k = 1; k <= da; k++) armax->phi[k][a][a] = ph[k];
+            free_vector(ph, 1, da);
         }
-        if (ma_deg[i] > 0) {
-            real *th = vector(1, ma_deg[i]);
-            expand_ma_factors(&Tm[i], th, ma_deg[i]);
-            for (k = 1; k <= ma_deg[i]; k++) armax->theta[k][a][a] = th[k];
-            free_vector(th, 1, ma_deg[i]);
+        if (dm > 0) {
+            real *th = vector(1, dm);
+            expand_ma_factors(&M, th, dm);
+            for (k = 1; k <= dm; k++) armax->theta[k][a][a] = th[k];
+            free_vector(th, 1, dm);
         }
     }
     /* Fuera de la diagonal: la dinamica cruzada. */
@@ -430,6 +1258,49 @@ static void shootx_esc(real *x, struct Tvarma *armax, int *ifaultx, int firstx, 
         for (a = 1; a <= m; a++)
             for (b = 1; b <= m; b++)
                 if (a != b && free_ma(k, act[a], act[b])) armax->theta[k][a][b] = cMA[k][act[a]][act[b]];
+
+    /* La forma echelon: C_0 de las series activas (0 si no hay A_0). */
+    if (ech_on)
+        for (a = 1; a <= m; a++) {
+            c0[a][0] = 0.0;
+            for (b = 1; b <= m; b++)
+                c0[a][b] = free_a0(act[a], act[b]) ? cA0[act[a]][act[b]] : 0.0;
+        }
+    /* La ruta V: cada fila por su factor (lo anual y lo de frecuencia fija
+       del univariante).                                                    */
+    if (v_on)
+        for (a = 1; a <= m; a++) {
+            int i = act[a];
+            struct Tusmodel M = v_parte(i, 0);
+            if (v_fac_ar[i] > 0) {
+                real *f = vector(1, v_fac_ar[i]);
+                expand_ar_factors(&M, f, v_fac_ar[i]);
+                v_fila_por_factor(armax->phi, a, m, v_reg_ar[i] > cx_p ? v_reg_ar[i] : cx_p,
+                                  f, v_fac_ar[i], ech_on ? c0[a] : NULL);
+                free_vector(f, 1, v_fac_ar[i]);
+            }
+            if (v_fac_ma[i] > 0) {
+                real *g = vector(1, v_fac_ma[i]);
+                expand_ma_factors(&M, g, v_fac_ma[i]);
+                v_fila_por_factor(armax->theta, a, m, v_reg_ma[i] > cx_q ? v_reg_ma[i] : cx_q,
+                                  g, v_fac_ma[i], ech_on ? c0[a] : NULL);
+                free_vector(g, 1, v_fac_ma[i]);
+            }
+        }
+
+    /* La forma echelon: a la forma estandar, Phi_k = A_0^-1 Phi~_k y
+       Theta_k = A_0^-1 Theta~_k. A_0 = I - C_0 es triangular de diagonal
+       unidad: fila a fila, X[a] = X~[a] + SUM_{b<a} C_0[a][b] X[b].        */
+    if (ech_on)
+        for (a = 2; a <= m; a++)
+            for (b = 1; b < a; b++) {
+                int c;
+                if (c0[a][b] == 0.0) continue;
+                for (k = 1; k <= P; k++)
+                    for (c = 1; c <= m; c++) armax->phi[k][a][c] += c0[a][b] * armax->phi[k][b][c];
+                for (k = 1; k <= Q; k++)
+                    for (c = 1; c <= m; c++) armax->theta[k][a][c] += c0[a][b] * armax->theta[k][b][c];
+            }
 
     /* Q, normalizada con Q_11 = 1: est() concentra sigma2, y Q -> cQ es una
        direccion exactamente plana (Mauricio 1995, ec. 2.1).               */
@@ -527,6 +1398,553 @@ static void fit_run(Fit *F, int optimize)
     shootx_esc(F->x, &F->vm, &ifault, 0, 0);
     if (ifault) { F->ifault = ifault; return; }
     fit_eval(F);
+}
+
+/* ------------------------------------------------------------------------- */
+/*  -start ols: el arranque de drvarma original (init_varma, la via .inp),   */
+/*  llevado a la escalera. La misma aritmetica que Ladder(start="ols") del   */
+/*  porte (drvarma-python, ladder._ols_start).                               */
+/*                                                                           */
+/*  Minimos cuadrados del VAR(p), sin constante, sobre las series            */
+/*  estacionarias centradas del estado diagonal: Phi_1..Phi_p, los residuos  */
+/*  E en t = p+1..n y S = E'E / (n - p). El arranque de la escalera MAS los  */
+/*  parametros de la RELACION:                                               */
+/*   - los AR cruzados libres toman Phi_k[a][b] (Box y Jenkins:              */
+/*     Phi(B) = I - SUM Phi_k B^k: el cruzado es +Phi_k); -links y -zero se  */
+/*     respetan (free_ar);                                                   */
+/*   - las covarianzas de Q (Q_11 = 1, Mauricio 1995, ec. 2.1) toman la      */
+/*     CORRELACION de los residuos, como el original, en la normalizacion de */
+/*     la escalera: q_ab = r_ab sqrt(Q_aa Q_bb), con las Q_aa del ajuste     */
+/*     diagonal (las varianzas de cada serie, la puerta, no se tocan);       */
+/*   - los MA cruzados, en cero, como el original.                           */
+/*  Los modelos PROPIOS no se siembran nunca: el principio de la escalera    */
+/*  (los univariantes primero, de art y mtram) vale en las dos rutas. En la  */
+/*  U son los optimos de los .pre; en la V (especificaciones con el ARMA     */
+/*  propio a cero) los estima antes el ajuste diagonal, por MV exacta. Los   */
+/*  minimos cuadrados solo anaden la relacion. Si elf no acepta el punto, se */
+/*  vuelve a cero y se dice (start_used).                                    */
+/*  Desde cero, la MV exacta se para a las 2 iteraciones por debajo del VAR  */
+/*  anidado en el VAR monetario de EE. UU. (drvarma-python BUG-0027).        */
+/* ------------------------------------------------------------------------- */
+/* -1: sin -start. El arranque por defecto es ols con q = 0 (un VAR sobre las
+   diagonales) y cero con MA: con q = 0 llega al optimo en todos los casos
+   medidos y saca del estancamiento a los VAR monetarios (BUG-0027); con
+   q > 0 no siembra el MA y no es mejor que cero (tests/rutas). Cambiara
+   cuando exista la siembra del MA.                                         */
+static int  opt_start_ols = -1;
+static char start_used[96] = "zero";
+
+static void fit_free(Fit *F);
+
+static void start_ols(void)
+{
+    int  m = act_m, p = cx_p, n = n_stat, np = act_m * cx_p, T = n_stat - cx_p;
+    int  a, b, k, t, i, r, *ip;
+    real *mean, **Z, **ZtZ, *rhs, **B, **S;
+    Fit  chk;
+
+    if (p < 1 || T <= np + 1) {
+        snprintf(start_used, sizeof start_used,
+                 "zero (no least squares: p = 0 or too few observations)");
+        return;
+    }
+    mean = vector(1, m);
+    for (a = 1; a <= m; a++) {
+        real s = 0.0;
+        for (t = 1; t <= n; t++) s += w[act[a]][t];
+        mean[a] = s / n;
+    }
+    Z = matrix(1, T, 1, np);
+    for (r = 1; r <= T; r++)
+        for (k = 1; k <= p; k++)
+            for (b = 1; b <= m; b++)
+                Z[r][(k - 1) * m + b] = w[act[b]][r + p - k] - mean[b];
+    ZtZ = matrix(1, np, 1, np);
+    for (i = 1; i <= np; i++)
+        for (k = 1; k <= np; k++) {
+            real s = 0.0;
+            for (r = 1; r <= T; r++) s += Z[r][i] * Z[r][k];
+            ZtZ[i][k] = s;
+        }
+    ip = ivector(1, np);
+    ludcp(ZtZ, np, ip);
+    B = matrix(1, np, 1, m);          /* B[(k-1)m+b][a] = Phi_k[a][b] */
+    rhs = vector(1, np);
+    for (a = 1; a <= m; a++) {
+        for (i = 1; i <= np; i++) {
+            real s = 0.0;
+            for (r = 1; r <= T; r++) s += Z[r][i] * (w[act[a]][r + p] - mean[a]);
+            rhs[i] = s;
+        }
+        lusol(ZtZ, rhs, np, ip);
+        for (i = 1; i <= np; i++) B[i][a] = rhs[i];
+    }
+    S = matrix(1, m, 1, m);
+    for (a = 1; a <= m; a++)
+        for (b = 1; b <= m; b++) S[a][b] = 0.0;
+    for (r = 1; r <= T; r++) {
+        real e[ESC_MAX + 1];
+        for (a = 1; a <= m; a++) {
+            real s = w[act[a]][r + p] - mean[a];
+            for (i = 1; i <= np; i++) s -= Z[r][i] * B[i][a];
+            e[a] = s;
+        }
+        for (a = 1; a <= m; a++)
+            for (b = 1; b <= m; b++) S[a][b] += e[a] * e[b];
+    }
+    for (a = 1; a <= m; a++)
+        for (b = 1; b <= m; b++) S[a][b] /= T;
+
+    /* Los AR cruzados libres. */
+    for (k = 1; k <= p; k++)
+        for (a = 1; a <= m; a++)
+            for (b = 1; b <= m; b++)
+                if (a != b && free_ar(k, act[a], act[b]))
+                    cAR[k][act[a]][act[b]] = B[(k - 1) * m + b][a];
+    if (!cx_diagcov)
+        for (a = 2; a <= m; a++)
+            for (b = 1; b < a; b++) {
+                real qa = exp(lvar[act[a]]), qb = (b == 1) ? 1.0 : exp(lvar[act[b]]);
+                real rr = S[a][b] / sqrt(S[a][a] * S[b][b]);
+                qcov[act[a]][act[b]] = rr * sqrt(qa * qb);
+            }
+
+    /* Admisible?  Si elf no acepta el punto, a cero, como el porte. */
+    fit_run(&chk, 0);
+    fit_free(&chk);              /* antes de reponer: fit_free desempaqueta chk.x */
+    if (chk.ifault) {
+        for (k = 0; k <= ESC_MAXLAG; k++)
+            for (a = 0; a <= ESC_MAX; a++)
+                for (b = 0; b <= ESC_MAX; b++) cAR[k][a][b] = 0.0;
+        for (a = 0; a <= ESC_MAX; a++)
+            for (b = 0; b <= ESC_MAX; b++) qcov[a][b] = 0.0;
+        snprintf(start_used, sizeof start_used, "zero (the ols start was not admissible)");
+    } else
+        snprintf(start_used, sizeof start_used, "ols");
+
+    free_matrix(S, 1, m, 1, m);
+    free_vector(rhs, 1, np);
+    free_matrix(B, 1, np, 1, m);
+    free_ivector(ip, 1, np);
+    free_matrix(ZtZ, 1, np, 1, np);
+    free_matrix(Z, 1, T, 1, np);
+    free_vector(mean, 1, m);
+}
+
+/* ------------------------------------------------------------------------- */
+/*  La siembra de la ruta V: TODA la matriz por minimos cuadrados.           */
+/*                                                                           */
+/*  En la V lo propio es del vector, asi que el arranque de drvarma original */
+/*  (init_varma) vale entero: los minimos cuadrados del VAR(p) dan la        */
+/*  diagonal y los cruzados. El MA, propio y cruzado, a cero, como alli.     */
+/*  Con factor de fila, la ecuacion de la fila a es                          */
+/*      F_a(B) w_a,t = SUM_k SUM_b Phi_k[a,b] F_a(B) w_b,t-k + G_a(B) a_a,t  */
+/*  y se ajusta sobre TODAS las series filtradas por (F_a/G_a)(B), el factor */
+/*  de ESA fila (valores previos a la muestra a cero, como la etapa II del   */
+/*  porte).                                                                  */
+/*  Q: las varianzas son las del ajuste diagonal exacto, la V sin cruzados   */
+/*  (lvar no se toca); las covarianzas, la correlacion de los residuos de    */
+/*  minimos cuadrados en esa escala, como start_ols en la U.                 */
+/*  Si elf no acepta el punto se vuelve a la V sin cruzados (lo propio a su  */
+/*  optimo diagonal, los cruzados a cero) y se dice.                         */
+/* ------------------------------------------------------------------------- */
+static void start_ols_v(void)
+{
+    int  m = act_m, p = cx_p, q = cx_q, n = n_stat, np = act_m * cx_p;
+    int  a, b, k, t, i, r, j, *ip, dmax = 0, t0, T, rechazado;
+    real *mean, **Z, **ZtZ, *rhs, **E, **S, **z, **ar0, **ma0;
+    Fit  chk;
+
+    for (a = 1; a <= m; a++) {
+        if (v_fac_ar[act[a]] > dmax) dmax = v_fac_ar[act[a]];
+    }
+    t0 = p + dmax + 1;  T = n - t0 + 1;
+    if (p < 1 || T <= np + 1) {
+        snprintf(start_used, sizeof start_used,
+                 "zero (no least squares: p = 0 or too few observations)");
+        return;
+    }
+    /* lo propio como esta (el optimo de la V sin cruzados), por si hay que volver */
+    ar0 = matrix(1, m, 0, p);  ma0 = matrix(1, m, 0, q > 0 ? q : 1);
+    for (a = 1; a <= m; a++) {
+        for (k = 1; k <= v_reg_ar[act[a]]; k++) ar0[a][k] = Tm[act[a]].Ar1[1][k];
+        for (k = 1; k <= v_reg_ma[act[a]]; k++) ma0[a][k] = Tm[act[a]].Ma1[1][k];
+    }
+    mean = vector(1, m);
+    for (a = 1; a <= m; a++) {
+        real s = 0.0;
+        for (t = 1; t <= n; t++) s += w[act[a]][t];
+        mean[a] = s / n;
+    }
+    z   = matrix(1, m, 1, n);
+    Z   = matrix(1, T, 1, np);
+    ZtZ = matrix(1, np, 1, np);
+    ip  = ivector(1, np);
+    rhs = vector(1, np);
+    E   = matrix(1, T, 1, m);
+    for (a = 1; a <= m; a++) {
+        struct Tusmodel M = v_parte(act[a], 0);
+        int   da = v_fac_ar[act[a]], dg = v_fac_ma[act[a]];
+        real *f = vector(0, da > 0 ? da : 1), *g = vector(0, dg > 0 ? dg : 1);
+        if (da > 0) expand_ar_factors(&M, f, da);
+        if (dg > 0) expand_ma_factors(&M, g, dg);
+        for (b = 1; b <= m; b++)                     /* (F_a/G_a)(B) de cada serie */
+            for (t = 1; t <= n; t++) {
+                real s = w[act[b]][t] - mean[b];
+                for (j = 1; j <= da && j < t; j++) s -= f[j] * (w[act[b]][t - j] - mean[b]);
+                for (j = 1; j <= dg && j < t; j++) s += g[j] * z[b][t - j];
+                z[b][t] = s;
+            }
+        free_vector(g, 0, dg > 0 ? dg : 1);  free_vector(f, 0, da > 0 ? da : 1);
+        for (r = 1; r <= T; r++)
+            for (k = 1; k <= p; k++)
+                for (b = 1; b <= m; b++) Z[r][(k - 1) * m + b] = z[b][t0 + r - 1 - k];
+        for (i = 1; i <= np; i++)
+            for (k = 1; k <= np; k++) {
+                real s = 0.0;
+                for (r = 1; r <= T; r++) s += Z[r][i] * Z[r][k];
+                ZtZ[i][k] = s;
+            }
+        ludcp(ZtZ, np, ip);
+        for (i = 1; i <= np; i++) {
+            real s = 0.0;
+            for (r = 1; r <= T; r++) s += Z[r][i] * z[a][t0 + r - 1];
+            rhs[i] = s;
+        }
+        lusol(ZtZ, rhs, np, ip);
+        for (r = 1; r <= T; r++) {
+            real s = z[a][t0 + r - 1];
+            for (i = 1; i <= np; i++) s -= Z[r][i] * rhs[i];
+            E[r][a] = s;
+        }
+        for (k = 1; k <= p; k++)
+            for (b = 1; b <= m; b++) {
+                real c = rhs[(k - 1) * m + b];
+                if (b == a) { if (k <= v_reg_ar[act[a]] && Tm[act[a]].Ia1[1][k]) Tm[act[a]].Ar1[1][k] = c; }
+                else if (free_ar(k, act[a], act[b])) cAR[k][act[a]][act[b]] = c;
+            }
+        for (k = 1; k <= v_reg_ma[act[a]]; k++) Tm[act[a]].Ma1[1][k] = 0.0;
+    }
+    S = matrix(1, m, 1, m);
+    for (a = 1; a <= m; a++)
+        for (b = 1; b <= m; b++) {
+            real s = 0.0;
+            for (r = 1; r <= T; r++) s += E[r][a] * E[r][b];
+            S[a][b] = s / T;
+        }
+    if (!cx_diagcov)
+        for (a = 2; a <= m; a++)
+            for (b = 1; b < a; b++) {
+                real qa = exp(lvar[act[a]]), qb = (b == 1) ? 1.0 : exp(lvar[act[b]]);
+                qcov[act[a]][act[b]] = S[a][b] / sqrt(S[a][a] * S[b][b]) * sqrt(qa * qb);
+            }
+
+    fit_run(&chk, 0);
+    rechazado = chk.ifault;
+    fit_free(&chk);                 /* antes de reponer (BUG-0006) */
+    if (rechazado) {
+        for (a = 1; a <= m; a++) {
+            for (k = 1; k <= v_reg_ar[act[a]]; k++) Tm[act[a]].Ar1[1][k] = ar0[a][k];
+            for (k = 1; k <= v_reg_ma[act[a]]; k++) Tm[act[a]].Ma1[1][k] = ma0[a][k];
+        }
+        for (k = 0; k <= ESC_MAXLAG; k++)
+            for (a = 0; a <= ESC_MAX; a++)
+                for (b = 0; b <= ESC_MAX; b++) cAR[k][a][b] = 0.0;
+        for (a = 0; a <= ESC_MAX; a++)
+            for (b = 0; b <= ESC_MAX; b++) qcov[a][b] = 0.0;
+        snprintf(start_used, sizeof start_used,
+                 "the model without cross terms (the ols start was not admissible)");
+    } else
+        snprintf(start_used, sizeof start_used, "ols, the whole matrix");
+
+    free_matrix(S, 1, m, 1, m);
+    free_matrix(E, 1, T, 1, m);
+    free_vector(rhs, 1, np);
+    free_ivector(ip, 1, np);
+    free_matrix(ZtZ, 1, np, 1, np);
+    free_matrix(Z, 1, T, 1, np);
+    free_matrix(z, 1, m, 1, n);
+    free_vector(mean, 1, m);
+    free_matrix(ma0, 1, m, 0, q > 0 ? q : 1);
+    free_matrix(ar0, 1, m, 0, p);
+}
+
+/* ------------------------------------------------------------------------- */
+/*  -factortest: EL CONTRASTE DEL FACTOR DE FILA (ruta V)                    */
+/*                                                                           */
+/*  Multiplicar la fila por los factores anuales y de frecuencia fija del    */
+/*  univariante es una RESTRICCION: es la salvedad de Tiao y Box a mezclar   */
+/*  operadores univariantes con el modelo conjunto. Se contrasta por LR      */
+/*  contra las mismas filas con la restriccion quitada: toda posicion que el */
+/*  producto F_a(B)[Phi(B)]_a (y G_a(B)[Theta(B)]_a) alcanza, propia y       */
+/*  cruzada, libre. La alternativa arranca en la expansion del optimo, donde */
+/*  su verosimilitud es la misma, asi que el LR es >= 0 por construccion.    */
+/*  Es factor_test() del porte (drvarma-python, la forma echelon).           */
+/*                                                                           */
+/*  Reescribe la estructura del modelo (lo propio pasa a ser un operador     */
+/*  regular con huecos, los cruzados ganan retardos): por eso va lo ultimo.  */
+/* ------------------------------------------------------------------------- */
+static int    opt_factortest = 0;
+static const char *fault_msg(int ifault);
+static real ***ft_phi = NULL, ***ft_th = NULL;
+static int    ft_P, ft_Q, ft_npar;
+static real   ft_logL;
+
+/* los retardos donde el factor (AR si ar, MA si no) de la serie i puede no
+   ser cero, el 0 incluido; s[0..ESC_MAXLAG] */
+static void ft_soporte(int i, int ar, unsigned char *s)
+{
+    struct Tusmodel *M = &Tm[i];
+    unsigned char n[ESC_MAXLAG + 1];
+    int f, j, l, nf = ar ? M->NumAr2 : M->NumMa2, *ord = ar ? M->p2 : M->q2;
+    int nff = ar ? M->NumAr1f : M->NumMa1f;
+    memset(s, 0, ESC_MAXLAG + 1);  s[0] = 1;
+    for (f = 1; f <= nf; f++) {                   /* anuales: multiplos del periodo */
+        memset(n, 0, sizeof n);
+        for (l = 0; l <= ESC_MAXLAG; l++)
+            if (s[l])
+                for (j = 0; j <= ord[f]; j++)
+                    if (l + j * M->sper <= ESC_MAXLAG) n[l + j * M->sper] = 1;
+        memcpy(s, n, sizeof n);
+    }
+    for (f = 1; f <= nff; f++) {                  /* frecuencia fija: grado 2 */
+        memset(n, 0, sizeof n);
+        for (l = 0; l <= ESC_MAXLAG; l++)
+            if (s[l])
+                for (j = 0; j <= 2; j++)
+                    if (l + j <= ESC_MAXLAG) n[l + j] = 1;
+        memcpy(s, n, sizeof n);
+    }
+}
+
+static void v_factor_test(FILE *out, int p, int q)
+{
+    static unsigned char sA[ESC_MAX + 1][ESC_MAXLAG + 1], sM[ESC_MAX + 1][ESC_MAXLAG + 1];
+    static unsigned char oA[ESC_MAXLAG + 1][ESC_MAX + 1][ESC_MAX + 1], oM[ESC_MAXLAG + 1][ESC_MAX + 1][ESC_MAX + 1];
+    static unsigned char a0[ESC_MAX + 1][ESC_MAX + 1];
+    int  m = n_ser, i, j, k, l, jj, dA = 0, dM = 0, hay = 0, f;
+    Fit  A;
+    real logL0, logL1, lr, pv;
+    int  np1, df;
+
+    for (i = 1; i <= m; i++) {
+        if (v_fac_ar[i] > dA) dA = v_fac_ar[i];
+        if (v_fac_ma[i] > dM) dM = v_fac_ma[i];
+        if (v_fac_ar[i] > 0 || v_fac_ma[i] > 0) hay = 1;
+    }
+    for (f = 0; f < 2; f++) {
+        FILE *o = f ? out : stdout;
+        fprintf(o, "\n=============================================================\n");
+        fprintf(o, "  THE ROW FACTOR (-factortest)\n");
+        fprintf(o, "=============================================================\n");
+        if (!hay)
+            fprintf(o, "  No series has seasonal or fixed-frequency factors: there is no\n"
+                       "  row factor to test.\n");
+        else if (p + dA > ESC_MAXLAG || q + dM > ESC_MAXLAG)
+            fprintf(o, "  Not available: the rows without the factor need cross lags up to\n"
+                       "  %d, beyond the engine's %d.\n", p + dA > q + dM ? p + dA : q + dM, ESC_MAXLAG);
+    }
+    if (!hay || p + dA > ESC_MAXLAG || q + dM > ESC_MAXLAG) return;
+
+    /* La forma echelon: las filas ANTES de A_0^-1. El ajuste guardo la forma
+       estandar, Phi = A_0^-1 Phi~: Phi~ = (I - C_0) Phi. La alternativa es
+       otra forma echelon con el mismo A_0, y lo que se libera son las
+       posiciones de esas filas.                                            */
+    if (ech_on) {
+        real c0[ESC_MAX + 1][ESC_MAX + 1];
+        for (i = 1; i <= m; i++)
+            for (j = 1; j <= m; j++) c0[i][j] = (i != j && free_a0(i, j)) ? cA0[i][j] : 0.0;
+        for (i = m; i >= 2; i--)                    /* de abajo arriba: usa filas aun sin tocar */
+            for (j = 1; j < i; j++) {
+                if (c0[i][j] == 0.0) continue;
+                for (k = 1; k <= ft_P; k++) for (l = 1; l <= m; l++) ft_phi[k][i][l] -= c0[i][j] * ft_phi[k][j][l];
+                for (k = 1; k <= ft_Q; k++) for (l = 1; l <= m; l++) ft_th[k][i][l]  -= c0[i][j] * ft_th[k][j][l];
+            }
+    }
+    for (i = 1; i <= m; i++) { ft_soporte(i, 1, sA[i]); ft_soporte(i, 0, sM[i]); }
+    for (k = 0; k <= ESC_MAXLAG; k++)
+        for (i = 1; i <= m; i++)
+            for (j = 1; j <= m; j++) {
+                oA[k][i][j] = (unsigned char)(k >= 1 && k <= p && i != j && free_ar(k, i, j));
+                oM[k][i][j] = (unsigned char)(k >= 1 && k <= q && i != j && free_ma(k, i, j));
+            }
+    for (i = 1; i <= m; i++)
+        for (j = 1; j <= m; j++) a0[i][j] = (unsigned char)(i != j && free_a0(i, j));
+    /* lo propio: un operador regular con los retardos que el producto alcanza */
+    for (i = 1; i <= m; i++) {
+        int   DA = v_reg_ar[i] + v_fac_ar[i], DM = v_reg_ma[i] + v_fac_ma[i];
+        real *ca = vector(0, DA > 0 ? DA : 1), *cm = vector(0, DM > 0 ? DM : 1);
+        for (l = 1; l <= DA; l++) ca[l] = (l <= ft_P) ? ft_phi[l][i][i] : 0.0;
+        for (l = 1; l <= DM; l++) cm[l] = (l <= ft_Q) ? ft_th[l][i][i]  : 0.0;
+        Tm[i].NumAr2 = Tm[i].NumMa2 = 0;  Tm[i].NumAr1f = Tm[i].NumMa1f = 0;
+        v_un_factor(&Tm[i].NumAr1, &Tm[i].p1, &Tm[i].Ar1, &Tm[i].Ia1, DA, ca);
+        v_un_factor(&Tm[i].NumMa1, &Tm[i].q1, &Tm[i].Ma1, &Tm[i].Im1, DM, cm);
+        for (l = 1; l <= DA; l++) {
+            int libre = 0;
+            for (jj = 0; jj <= l && jj <= ESC_MAXLAG; jj++)
+                if (sA[i][jj] && l - jj <= v_reg_ar[i] && !(l - jj >= 1 && v_zar[i][l - jj])) libre = 1;
+            if (!libre) { Tm[i].Ia1[1][l] = 0; Tm[i].Ar1[1][l] = 0.0; }
+        }
+        for (l = 1; l <= DM; l++) {
+            int libre = 0;
+            for (jj = 0; jj <= l && jj <= ESC_MAXLAG; jj++)
+                if (sM[i][jj] && l - jj <= v_reg_ma[i] && !(l - jj >= 1 && v_zma[i][l - jj])) libre = 1;
+            if (!libre) { Tm[i].Im1[1][l] = 0; Tm[i].Ma1[1][l] = 0.0; }
+        }
+        ar_deg[i] = total_ar_order(&Tm[i]);
+        ma_deg[i] = total_ma_order(&Tm[i]);
+        free_vector(cm, 0, DM > 0 ? DM : 1);  free_vector(ca, 0, DA > 0 ? DA : 1);
+    }
+    /* los cruzados: el retardo l de la fila i es libre si l = k + jj, con k un
+       retardo libre del modelo y jj un retardo del factor de la fila */
+    for (l = 1; l <= ESC_MAXLAG; l++)
+        for (i = 1; i <= m; i++)
+            for (j = 1; j <= m; j++) {
+                int la = 0, lm = 0;
+                if (i == j) continue;
+                for (jj = 0; jj < l; jj++) {
+                    if (sA[i][jj] && oA[l - jj][i][j]) la = 1;
+                    if (sM[i][jj] && oM[l - jj][i][j]) lm = 1;
+                }
+                /* A_0 (= M_0) por el factor: el termino contemporaneo llega al retardo jj */
+                if (a0[i][j] && sA[i][l]) la = 1;
+                if (a0[i][j] && sM[i][l]) lm = 1;
+                cx_zar[l][i][j] = !la;  cx_zma[l][i][j] = !lm;
+                cAR[l][i][j] = (la && l <= ft_P) ? ft_phi[l][i][j] : 0.0;
+                cMA[l][i][j] = (lm && l <= ft_Q) ? ft_th[l][i][j]  : 0.0;
+            }
+    v_on = 0;
+    cx_p = p + dA;  cx_q = q + dM;
+
+    quiet_mode = 1;
+    fit_run(&A, 0);                              /* el mismo punto, sin el factor */
+    logL0 = A.logL;  np1 = A.npar;
+    i = A.ifault;
+    fit_free(&A);
+    if (i || fabs(logL0 - ft_logL) > 1.0e-6 * (1.0 + fabs(ft_logL))) {
+        for (f = 0; f < 2; f++)
+            fprintf(f ? out : stdout,
+                    "  The rows without the factor do not reproduce the fitted model at its\n"
+                    "  optimum (logL %.6f against %.6f%s): the test is not reported.\n",
+                    logL0, ft_logL, i ? "; the point was rejected" : "");
+        return;
+    }
+    if (np1 == ft_npar) {                        /* el factor no alcanza ninguna posicion mas */
+        for (f = 0; f < 2; f++)
+            fprintf(f ? out : stdout,
+                    "  The rows with a factor have no own or cross term it could reach\n"
+                    "  beyond those of the model: there is nothing to test (0 df).\n");
+        return;
+    }
+    fit_run(&A, 1);
+    if (A.ifault) {
+        for (f = 0; f < 2; f++)
+            fprintf(f ? out : stdout, "  The estimation without the factor failed: %s.\n", fault_msg(A.ifault));
+        fit_free(&A);
+        return;
+    }
+    logL1 = A.logL;
+    df = np1 - ft_npar;
+    lr = 2.0 * (logL1 - ft_logL);
+    pv = df > 0 ? 1.0 - chisq(lr > 0.0 ? lr : 0.0, df) : 1.0;
+    for (f = 0; f < 2; f++) {
+        FILE *o = f ? out : stdout;
+        fprintf(o, "  The univariate models' seasonal and fixed-frequency factors multiply\n");
+        fprintf(o, "  their whole rows: a restriction. Against the same rows with every\n");
+        fprintf(o, "  position the product reaches free (it starts at this optimum):\n");
+        fprintf(o, "    with the row factor      logL %14.6f   %3d parameters\n", ft_logL, ft_npar);
+        fprintf(o, "    without it               logL %14.6f   %3d parameters   (optimizer %s after %d iterations)\n",
+                logL1, np1, (opt_termcode == 1 || opt_termcode == 2) ? "converged" : "STOPPED", opt_iters);
+        fprintf(o, "    row factor: LR = %.4f   df = %d   p-value = %.4f\n", lr, df, pv);
+        if (!(opt_termcode == 1 || opt_termcode == 2))
+            fprintf(o, "  The search without the factor did not certify an optimum: its logL is\n"
+                       "  a lower bound, and so is the LR.\n");
+    }
+    fit_free(&A);
+}
+
+/* ------------------------------------------------------------------------- */
+/*  -start echelon: LA SIEMBRA DE LA ETAPA II (la forma echelon)             */
+/*                                                                           */
+/*  Las estimaciones de la etapa II de Lutkepohl y Poskitt como arranque de  */
+/*  la maxima verosimilitud: el VAR largo y los minimos cuadrados sobre las  */
+/*  posiciones libres de la forma -- las que el modelo tiene libres: los     */
+/*  enlaces y los ceros quedan fuera. Siembra TODO: lo propio (AR y MA), los */
+/*  cruzados, A_0 y Q (las varianzas y covarianzas de los residuos de la     */
+/*  etapa II, con Q_11 = 1). Los minimos cuadrados pueden dejar una raiz     */
+/*  fuera del circulo: se recogen dentro (por lambda^k) y se dice. Si elf no */
+/*  acepta el punto, se vuelve al modelo sin cruzados. Es _echelon_start     */
+/*  del porte: la etapa II llana, sin la ronda de Hannan y Kavalieris.       */
+/* ------------------------------------------------------------------------- */
+static void start_echelon(void)
+{
+    int     m = n_ser, h, h_max, dmax, t0, i, j, k, nmax = 0, n0[ESC_MAX + 1], rechazado;
+    double **wraw, **E, la, lm;
+    real  **ar0, **ma0, lv0[ESC_MAX + 1];
+    EsFit   F;
+    Fit     chk;
+
+    for (i = 1; i <= m; i++) { n0[i - 1] = ech_n[i]; if (ech_n[i] > nmax) nmax = ech_n[i]; }
+    E = es_etapa1(&wraw, &h, &h_max, &dmax);
+    t0 = h + nmax + dmax;
+    if (n_stat - t0 < 2 * es_dim(n0, m) / m + 10) {
+        snprintf(start_used, sizeof start_used, "zero (too few observations for the echelon start)");
+        es_cierra(E, wraw);
+        return;
+    }
+    memset(&F, 0, sizeof F);
+    es_modelo = 1;
+    es_stage2(n0, E, t0, &F);
+    es_modelo = 0;
+    es_recoge(&F, 0.95, &la, &lm);
+
+    ar0 = matrix(1, m, 0, nmax > 0 ? nmax : 1);  ma0 = matrix(1, m, 0, nmax > 0 ? nmax : 1);
+    for (i = 1; i <= m; i++) {
+        lv0[i] = lvar[i];
+        for (k = 1; k <= ech_n[i]; k++) { ar0[i][k] = Tm[i].Ar1[1][k]; ma0[i][k] = Tm[i].Ma1[1][k]; }
+    }
+    for (i = 1; i <= m; i++) {
+        for (k = 1; k <= ech_n[i]; k++) {
+            if (Tm[i].Ia1[1][k]) Tm[i].Ar1[1][k] = -F.A[k][i - 1][i - 1];
+            if (Tm[i].Im1[1][k]) Tm[i].Ma1[1][k] = -F.M[k][i - 1][i - 1];
+        }
+        for (j = 1; j <= m; j++) {
+            if (i == j) continue;
+            for (k = 1; k <= nmax; k++) {
+                if (free_ar(k, i, j)) cAR[k][i][j] = -F.A[k][i - 1][j - 1];
+                if (free_ma(k, i, j)) cMA[k][i][j] = -F.M[k][i - 1][j - 1];
+            }
+            if (free_a0(i, j)) cA0[i][j] = -F.A[0][i - 1][j - 1];
+        }
+    }
+    for (i = 2; i <= m; i++) lvar[i] = log(F.S[i - 1][i - 1] / F.S[0][0]);
+    if (!cx_diagcov)
+        for (i = 2; i <= m; i++)
+            for (j = 1; j < i; j++) qcov[i][j] = F.S[i - 1][j - 1] / F.S[0][0];
+
+    fit_run(&chk, 0);
+    rechazado = chk.ifault;
+    fit_free(&chk);                 /* antes de reponer (BUG-0006) */
+    if (rechazado) {
+        for (i = 1; i <= m; i++) {
+            lvar[i] = lv0[i];
+            for (k = 1; k <= ech_n[i]; k++) { Tm[i].Ar1[1][k] = ar0[i][k]; Tm[i].Ma1[1][k] = ma0[i][k]; }
+        }
+        memset(cAR, 0, sizeof cAR);  memset(cMA, 0, sizeof cMA);
+        memset(cA0, 0, sizeof cA0);  memset(qcov, 0, sizeof qcov);
+        snprintf(start_used, sizeof start_used,
+                 "the model without cross terms (the echelon start was not admissible)");
+    } else if (la < 1.0 || lm < 1.0) {
+        char a[40] = "", b[40] = "";
+        if (la < 1.0) snprintf(a, sizeof a, "AR x %.3f^k", la);
+        if (lm < 1.0) snprintf(b, sizeof b, "%sMA x %.3f^k", la < 1.0 ? ", " : "", lm);
+        snprintf(start_used, sizeof start_used, "echelon (%s%s: inside the unit circle)", a, b);
+    } else
+        snprintf(start_used, sizeof start_used, "echelon");
+
+    free_matrix(ma0, 1, m, 0, nmax > 0 ? nmax : 1);  free_matrix(ar0, 1, m, 0, nmax > 0 ? nmax : 1);
+    es_free_fit(&F);
+    es_cierra(E, wraw);
 }
 
 static void fit_free(Fit *F)
@@ -1048,6 +2466,105 @@ static void print_param_table(FILE *f, Fit *F)
     free(names);
 }
 
+/* ------------------------------------------------------------------------- */
+/*  Los factores MA propios, cada uno leido solo (23-nov-2026).              */
+/*                                                                           */
+/*  La verosimilitud solo se evalua donde el operador MA del SISTEMA es      */
+/*  invertible (chekma, elf), como Mauricio (1995, sec. 3): la escalera no   */
+/*  toma el invertible de un coeficiente, porque en un sistema invertir un   */
+/*  elemento de Theta no es el mismo modelo (salvo series independientes).   */
+/*  Un factor MA propio puede quedar asi fuera del circulo unidad leido      */
+/*  solo: fue nunca estima un factor asi (toma el invertible en su cast).    */
+/*  Se dice, sin cambiar nada. Caso: rata almizclera y vison, VARMA(2,1),    */
+/*  ruta U, arranque cero: se para (sin punto mas bajo) con theta_MUSKRAT   */
+/*  = 1.5483, sin tocar el muro del sistema.                                 */
+/* ------------------------------------------------------------------------- */
+#define OWN_MA_MAXQ 64
+/* El mayor modulo de las raices inversas de 1 - c[1] z - ... - c[q] z^q.   */
+static real own_ma_modulus(const real *c, int q)
+{
+    real **a, *wr, *wi, mx = 0.0;
+    int  i, j;
+    if (q <= 0) return 0.0;
+    if (q == 1) return fabs(c[1]);
+    a = matrix(1, q, 1, q);  wr = vector(1, q);  wi = vector(1, q);
+    for (i = 1; i <= q; i++)
+        for (j = 1; j <= q; j++) a[i][j] = 0.0;
+    for (j = 1; j <= q; j++) a[1][j] = c[j];
+    for (i = 2; i <= q; i++) a[i][i - 1] = 1.0;
+    eigenqr(a, q, wr, wi);
+    for (i = 1; i <= q; i++) if (a[i][i] > mx) mx = a[i][i];
+    free_vector(wi, 1, q);  free_vector(wr, 1, q);  free_matrix(a, 1, q, 1, q);
+    return mx;
+}
+
+/* Cuantos factores MA propios quedan fuera (modulo >= 1 - MA_WALL_TOL); con
+   f != NULL, el bloque del .out; con aviso, una linea en pantalla; con
+   out != NULL, la lista ("serie (modulo), ...") copiada ahi (BUG-0009).   */
+static int own_ma_outside(FILE *f, int aviso, char *out, size_t nout)
+{
+    int  a, k, j, n = 0, q;
+    real c[OWN_MA_MAXQ + 1], md;
+    char line[256], lista[1024];
+    lista[0] = '\0';
+    for (a = 1; a <= act_m; a++) {
+        struct Tusmodel *M = &Tm[act[a]];
+        const char *nm = Ts[act[a]].name;
+        for (int kind = 0; kind < 3; kind++) {
+            int nf = kind == 0 ? M->NumMa1 : kind == 1 ? M->NumMa2 : M->NumMa1f;
+            for (k = 1; k <= nf; k++) {
+                const char *what;
+                char coef[64] = "";
+                if (kind == 0) {
+                    q = M->q1[k]; if (q > OWN_MA_MAXQ) q = OWN_MA_MAXQ;
+                    for (j = 1; j <= q; j++) c[j] = M->Ma1[k][j];
+                    md = own_ma_modulus(c, q);
+                    what = "regular MA";
+                } else if (kind == 1) {
+                    q = M->q2[k]; if (q > OWN_MA_MAXQ) q = OWN_MA_MAXQ;
+                    for (j = 1; j <= q; j++) c[j] = M->Ma2[k][j];
+                    md = own_ma_modulus(c, q);   /* in B^s: outside iff >= 1 */
+                    what = "seasonal MA";
+                } else {
+                    real c2 = M->Ma1f[k][2];
+                    q = 2;
+                    md = c2 < 0.0 ? sqrt(-c2) : 0.0;
+                    what = "fixed-frequency MA";
+                    snprintf(coef, sizeof coef, "c2 = %.6f", c2);
+                }
+                if (md < 1.0 - MA_WALL_TOL) continue;
+                if (kind != 2 && q == 1)
+                    snprintf(coef, sizeof coef, "%s = %.6f", kind == 0 ? "theta" : "Theta", c[1]);
+                n++;
+                if (f) {
+                    if (n == 1)
+                        fprintf(f, "\nOWN MA FACTORS NOT INVERTIBLE, EACH READ ALONE:\n");
+                    snprintf(line, sizeof line, "%s(%d)", what, q);
+                    fprintf(f, "  %-14s %-22s %-20s inverse root modulus %.6f (%s)\n",
+                            nm, kind == 2 ? what : line, coef, md,
+                            md >= 1.0 + MA_WALL_TOL ? "beyond the unit circle"
+                                                     : "on the unit circle");
+                }
+                if (strlen(lista) + strlen(nm) + 32 < sizeof lista) {
+                    char it[64];
+                    snprintf(it, sizeof it, "%s%.40s (%.4f)", lista[0] ? ", " : "", nm, md);
+                    strcat(lista, it);
+                }
+            }
+        }
+    }
+    if (n > 0 && f)
+        fprintf(f, "  The likelihood is evaluated only where the MA operator of the SYSTEM\n"
+                   "  is invertible, so this is a point of the joint model: each own factor\n"
+                   "  is one block of that operator, not a univariate model. Read alone it\n"
+                   "  is not invertible -- fue never estimates such a factor -- and it is\n"
+                   "  not to be read or reported as one.\n");
+    if (n > 0 && aviso)
+        printf("WARNING: own MA factor(s) not invertible read alone: %s\n", lista);
+    if (out && nout > 0) snprintf(out, nout, "%s", lista);
+    return n;
+}
+
 static void print_sigma(FILE *f, Fit *F)
 {
     int a, b, m = F->vm.m;
@@ -1297,8 +2814,8 @@ static void write_fuf_report(FILE *out, Fc *fc, int L)
         fprintf(out, " +----------------------------------------------------------------------------+\n");
         fprintf(out, " |       |       LEVEL        |              VARIATION              |         |\n");
         fprintf(out, " | DATE  +--------------------+-------------------------------------+   ERR   |\n");
-        fprintf(out, " |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |\n");
-        fprintf(out, " |       |           |        |  /MONT  |        |         |        |         |\n");
+        fprintf(out, " |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |\n");
+        fprintf(out, " |       |           |        | /MONTH  |        |         |        |         |\n");
         fprintf(out, " +----------------------------------------------------------------------------+\n");
 
         for (obs = nb - L; obs <= nb; obs++) {
@@ -1334,14 +2851,25 @@ static void write_fuf_report(FILE *out, Fc *fc, int L)
 
 /* The point forecast from the end of the estimation sample, and, with
    -estwin, the fixed-parameter forecasts from every later origin
-   (NAME.recursive, in the format of the .inp path) and their errors.     */
-static int esc_forecasts(real *x, real sigma2, int L, int estwin, const char *name)
+   (NAME.recursive, in the format of the .inp path) and their errors.
+
+   THE ORIGIN OF THE REPORT (-O g), independent of the estimation window, as
+   in drtran: the parameters and sigma2 are those of the estimation sample;
+   the report (.out, NAME.forecast, the fuf table with its ERR column) leaves
+   from observation g of the first series. -O -1 is the CURRENT end of the
+   data: with -estwin that is the tracking mode -- new observations, the same
+   parameters, their one-step errors and the forecast from the last datum.
+   forigin = 0: the end of the estimation sample, as before.               */
+static int esc_forecasts(real *x, real sigma2, int L, int estwin, int forigin,
+                         const char *name)
 {
     Fc   fc[ESC_MAX + 1];
     char fname[600];
     FILE *ff, *fr;
-    int  a, l, k, k0, rc;
+    int  a, l, k, k0, rc, k_est = nobs_full[1] - Ts[1].nobs;
 
+    if (forigin != 0)
+        set_origin(forigin < 0 ? 0 : nobs_full[1] - forigin);
     for (a = 1; a <= act_m; a++) fc_alloc(&fc[a], Ts[act[a]].nobs, L);
     rc = esc_forecast(x, sigma2, L, fc);
     if (rc == 0) {
@@ -1355,6 +2883,7 @@ static int esc_forecasts(real *x, real sigma2, int L, int estwin, const char *na
         write_fuf_report(outputv, fc, L);
     }
     for (a = 1; a <= act_m; a++) fc_free(&fc[a], L);
+    set_origin(k_est);                 /* back to the estimation sample */
     if (rc || estwin <= 0) return rc;
 
     /* Recursive: origins from the end of the estimation window to the end
@@ -1466,16 +2995,51 @@ int escalera_requested(int argc, char *argv[])
 void escalera_usage(const char *prog)
 {
     printf("       %s A.pre B.pre [C.pre ...] p q [-diagcov] [-redet] [-fixarma]\n", prog);
-    printf("                                  [-m method] [-o NAME] [-forecast H [-estwin N]]\n");
-    printf("                                  [-irfboot N]\n");
+    printf("                                  [-m method] [-o NAME] [-forecast H [-estwin N] [-O g]]\n");
+    printf("                                  [-irfboot N] [-det LIST] [-detbase file|gate]\n");
+    printf("                                  [-route u|v] [-factortest] [-echelon n1,n2,...]\n");
     printf("                                  [-hessian fd|bfgs] [-lik elf|shea|both]\n");
     printf("                                  [-links \"A<-B,C<-A\"] [-zero \"AR1[A<-B],...\"]\n");
+    printf("                                  [-start zero|ols]\n");
     printf("  THE LADDER: each series comes with its univariate model from fue (.pre):\n");
     printf("       Box-Cox, deterministic terms, differencing, mean and ARMA factors.\n");
     printf("       The VARMA keeps each model on its DIAGONAL; p and q are the orders of\n");
     printf("       the CROSS dynamics. p = q = 0 with -diagcov reproduces the univariates.\n");
     printf("  -diagcov : diagonal innovation covariance (default: full)\n");
-    printf("  -redet   : re-estimate the deterministic terms (default: fixed at the .pre)\n");
+    printf("  -route   : u (default), the ladder: each series keeps its univariate ARMA\n"
+           "             and the cross terms are added. v, the vector first: past the\n"
+           "             gate, each series' regular ARMA is replaced by a free\n"
+           "             AR(p)/MA(q) -- the whole VARMA(p,q) matrix is free -- and its\n"
+           "             seasonal and fixed-frequency factors multiply its row. The LR\n"
+           "             is then against the same model without cross terms\n");
+    printf("  -echelon : the echelon form (Lutkepohl and Poskitt), on route V: one\n"
+           "             Kronecker index per series, in the order of the files. Row r\n"
+           "             has its own AR(n_r)/MA(n_r); the indices say which cross lags\n"
+           "             and which contemporaneous terms (AR0[r<-c]) exist. Equal\n"
+           "             indices are the VARMA(n,n). Give 0 0 as cross orders\n");
+    printf("  -echelon search : the Kronecker indices from the data (Lutkepohl and\n"
+           "             Poskitt's stages I and II): a long VAR, then least squares\n"
+           "             per candidate and a criterion (-criterion SC|HQ, default\n"
+           "             SC), indices up to -nmax N (default 3). It gives the table\n"
+           "             and stops: no maximum likelihood. Give 0 0 as cross orders\n");
+    printf("  -matrices [K] : the identification by matrices on the gate's stationary\n"
+           "             series (Jenkins and Alavi; Tiao and Box): R_k, S_k, S_k(q) for\n"
+           "             q up to -qmax Q (default 2), and the stepwise autoregression\n"
+           "             with M(l), to K lags (default max(6, frequency)). It gives\n"
+           "             the tables and stops. Give 0 0 as cross orders\n");
+    printf("  -factortest : on route V, the LR of the row factor: the fitted model\n"
+           "             against the same rows with every position the factor reaches\n"
+           "             free (Tiao and Box's caveat on univariate operators)\n");
+    printf("  -redet   : re-estimate the deterministic terms (default: fixed); it is -det all\n");
+    printf("  -det LIST: re-estimate only some: all, none, a class (seasonal: cos sin\n"
+           "             alter; calendar: easter; interv: impulse compimp step ramp;\n"
+           "             trend), SERIES:class, or a coefficient's name as the output\n"
+           "             writes it (\"w0_IPC[step 8 1990]\"), separated by commas. Only\n"
+           "             what the file marks as free is freed\n");
+    printf("  -detbase : where the fixed ones stay: file (the file's values) or gate\n"
+           "             (estimated at the gate, series by series, on the common\n"
+           "             window, then held). Default: gate for a series the common\n"
+           "             window trims, file for the rest\n");
     printf("  -fixarma : keep the univariate ARMA factors fixed at the .pre\n");
     printf("  -links   : cross dynamics only on these pairs, \"A<-B\" = B enters the\n"
            "             equation of A (AR and MA, every lag up to p and q); names as\n"
@@ -1483,6 +3047,11 @@ void escalera_usage(const char *prog)
     printf("  -zero    : single cross coefficients held at zero, \"AR1[A<-B],MA2[B<-A]\"\n"
            "             (Tiao and Box's simplification by coefficient); each one has\n"
            "             to be in the model: its lag within p or q, its pair linked\n");
+    printf("  -start   : where the cross terms start: zero, or ols, the original\n"
+           "             drvarma's init_varma: least squares of the VAR(p) seeds\n"
+           "             the cross AR and Q's covariances; the own models stay\n"
+           "             the univariate ones (the ladder's principle).\n"
+           "             Default: ols with q = 0, zero with q > 0\n");
     printf("  -hessian : standard errors from fdhess at the optimum (fd, default) or\n"
            "             from the BFGS Hessian of the search (bfgs)\n");
     printf("  -o NAME  : results to NAME.out (default: the .pre names joined by '_')\n");
@@ -1493,6 +3062,11 @@ void escalera_usage(const char *prog)
     printf("  -estwin N   : estimate on the first N observations of the first series,\n");
     printf("                then fixed-parameter forecasts from every origin to the end\n");
     printf("                -> NAME.recursive and an out-of-sample evaluation\n");
+    printf("  -O g        : the ORIGIN of the forecast report: observation g of the first\n");
+    printf("                series, or -1 for the current end of the data. Independent of\n");
+    printf("                -estwin: the parameters and sigma2 stay the estimation's. With\n");
+    printf("                -estwin N -O -1: new observations, same parameters, forecast\n");
+    printf("                from the last datum (tracking). Default: the estimation end\n");
 }
 
 static void base_of(const char *path, char *out, size_t n)
@@ -1514,8 +3088,11 @@ int escalera_main(int argc, char *argv[])
     char  outname[512] = "", outfile[520], why[600];
     int   irfboot_n = 0;
     const char *links_arg = NULL;
-    const char *zero_arg = NULL;
+    const char *zero_arg = NULL, *ech_arg = NULL;
+    int   ech_busca = 0, ech_nmax = 3, ech_sc = 1;
+    int   mat_pide = 0, mat_k = 0, mat_q = 2;     /* -matrices [K] [-qmax Q] */
     int   i, a, argi, met_esc = 1, p, q, rc = 0, fc_h = 0, estwin = 0;
+    int   fc_origin = 0;               /* -O g: 0 = not given, -1 = data end */
     real  logL_uni[ESC_MAX + 1], s2_uni[ESC_MAX + 1], move[ESC_MAX + 1];
     real  sum_uni = 0.0, logL_gate, logL_diag;
     Fit   F, D;
@@ -1550,12 +3127,37 @@ int escalera_main(int argc, char *argv[])
         printf("ERROR: cross orders p=%d q=%d out of range 0..%d\n", p, q, ESC_MAXLAG);
         return 1;
     }
-    cx_diagcov = 0; opt_redet = 0; opt_fixarma = 0;
+    cx_diagcov = 0; opt_fixarma = 0; det_lista[0] = 0; det_base = 0; det_etapa = 1;
+    opt_route_v = 0; v_on = 0; opt_factortest = 0; ech_on = 0; ech_arg = NULL;
+    memset(cA0, 0, sizeof cA0);
     est_fdhess = 1;          /* standard errors from the Hessian AT the optimum */
     for (argi += 2; argi < argc; argi++) {
         if      (strcmp(argv[argi], "-diagcov") == 0) cx_diagcov = 1;
-        else if (strcmp(argv[argi], "-redet") == 0)   opt_redet = 1;
+        else if (strcmp(argv[argi], "-redet") == 0)   snprintf(det_lista, sizeof det_lista, "all");
+        else if (strcmp(argv[argi], "-det") == 0 && argi + 1 < argc)
+            snprintf(det_lista, sizeof det_lista, "%s", argv[++argi]);
+        else if (strcmp(argv[argi], "-detbase") == 0 && argi + 1 < argc &&
+                 (strcmp(argv[argi + 1], "file") == 0 || strcmp(argv[argi + 1], "gate") == 0))
+            det_base = strcmp(argv[++argi], "gate") == 0 ? 2 : 1;
         else if (strcmp(argv[argi], "-fixarma") == 0) opt_fixarma = 1;
+        else if (strcmp(argv[argi], "-factortest") == 0) opt_factortest = 1;
+        else if (strcmp(argv[argi], "-echelon") == 0 && argi + 1 < argc &&
+                 strcmp(argv[argi + 1], "search") == 0) { argi++; ech_busca = 1; }
+        else if (strcmp(argv[argi], "-nmax") == 0 && argi + 1 < argc) ech_nmax = atoi(argv[++argi]);
+        else if (strcmp(argv[argi], "-matrices") == 0) {
+            mat_pide = 1;
+            if (argi + 1 < argc && argv[argi + 1][0] >= '0' && argv[argi + 1][0] <= '9') mat_k = atoi(argv[++argi]);
+        }
+        else if (strcmp(argv[argi], "-qmax") == 0 && argi + 1 < argc) mat_q = atoi(argv[++argi]);
+        else if (strcmp(argv[argi], "-criterion") == 0 && argi + 1 < argc &&
+                 (strcmp(argv[argi + 1], "SC") == 0 || strcmp(argv[argi + 1], "HQ") == 0))
+            ech_sc = (strcmp(argv[++argi], "SC") == 0);
+        else if (strcmp(argv[argi], "-echelon") == 0 && argi + 1 < argc) {
+            ech_arg = argv[++argi];  opt_route_v = 1;      /* la echelon va por la ruta V */
+        }
+        else if (strcmp(argv[argi], "-route") == 0 && argi + 1 < argc &&
+                 (strcmp(argv[argi + 1], "u") == 0 || strcmp(argv[argi + 1], "v") == 0))
+            opt_route_v = (strcmp(argv[++argi], "v") == 0);
         else if (strcmp(argv[argi], "-m") == 0 && argi + 1 < argc) met_esc = atoi(argv[++argi]);
         else if (strcmp(argv[argi], "-o") == 0 && argi + 1 < argc)
             snprintf(outname, sizeof outname, "%s", argv[++argi]);
@@ -1565,6 +3167,13 @@ int escalera_main(int argc, char *argv[])
             fc_h = atoi(argv[++argi]);
         else if (strcmp(argv[argi], "-estwin") == 0 && argi + 1 < argc)
             estwin = atoi(argv[++argi]);
+        else if (strcmp(argv[argi], "-O") == 0 && argi + 1 < argc) {
+            fc_origin = atoi(argv[++argi]);
+            if (fc_origin == 0 || fc_origin < -1) {
+                printf("ERROR: -O needs an observation number, or -1 for the end of the data\n");
+                return 1;
+            }
+        }
         else if (strcmp(argv[argi], "-links") == 0 && argi + 1 < argc)
             links_arg = argv[++argi];
         else if (strcmp(argv[argi], "-zero") == 0 && argi + 1 < argc)
@@ -1576,6 +3185,11 @@ int escalera_main(int argc, char *argv[])
             est_lik = strcmp(argv[argi], "shea") == 0 ? LIK_SHEA
                     : strcmp(argv[argi], "both") == 0 ? LIK_BOTH : LIK_ELF;
             }
+        else if (strcmp(argv[argi], "-start") == 0 && argi + 1 < argc &&
+                 (strcmp(argv[argi + 1], "ols") == 0 || strcmp(argv[argi + 1], "zero") == 0))
+            opt_start_ols = (strcmp(argv[++argi], "ols") == 0);
+        else if (strcmp(argv[argi], "-start") == 0 && argi + 1 < argc &&
+                 strcmp(argv[argi + 1], "echelon") == 0) { argi++; opt_start_ols = 2; }
         else if (strcmp(argv[argi], "-hessian") == 0 && argi + 1 < argc &&
                  (strcmp(argv[argi + 1], "fd") == 0 || strcmp(argv[argi + 1], "bfgs") == 0))
             est_fdhess = (strcmp(argv[++argi], "fd") == 0);
@@ -1590,13 +3204,44 @@ int escalera_main(int argc, char *argv[])
         }
     }
     int want_diagcov = cx_diagcov;
-    if (irfboot_n < 0 || (irfboot_n > 0 && opt_redet)) {
-        printf("ERROR: -irfboot N needs N >= 1, and not -redet (the stationary\n"
+    if (ech_busca && (p != 0 || q != 0 || ech_nmax < 0 || ech_nmax > ESC_MAXLAG)) {
+        printf("ERROR: -echelon search: give 0 0 as cross orders, and -nmax between 0 and %d\n",
+               ESC_MAXLAG);
+        return 1;
+    }
+    if (mat_pide && (p != 0 || q != 0 || ech_busca || mat_k < 0 || mat_k > 48 || mat_q < 0 || mat_q > 6)) {
+        printf("ERROR: -matrices: give 0 0 as cross orders, not with -echelon search; up to 48 lags\n"
+               "       and -qmax from 0 to 6\n");
+        return 1;
+    }
+    if (opt_start_ols == 2 && !ech_arg) {
+        printf("ERROR: -start echelon is the echelon form's: give -echelon n1,n2,...\n");
+        return 1;
+    }
+    if (opt_route_v && opt_fixarma) {
+        printf("ERROR: -route v with -fixarma: on route V the own ARMA is the vector's,\n"
+               "       free by definition; there is no univariate ARMA to hold.\n");
+        return 1;
+    }
+    if (opt_factortest && !opt_route_v) {
+        printf("ERROR: -factortest is route V's (-route v): it tests the row factor.\n");
+        return 1;
+    }
+    if (opt_route_v && !ech_arg && p == 0 && q == 0) {
+        printf("ERROR: -route v needs p or q above zero: it is the full VARMA(p,q).\n");
+        return 1;
+    }
+    if (irfboot_n < 0 || (irfboot_n > 0 && det_lista[0] && strcmp(det_lista, "none") != 0)) {
+        printf("ERROR: -irfboot N needs N >= 1, and not -redet or -det (the stationary\n"
                "       series are rebuilt from the data at each estimation)\n");
         return 1;
     }
     if (fc_h < 0 || (estwin > 0 && fc_h <= 0)) {
         printf("ERROR: -estwin needs a horizon: give -forecast H\n");
+        return 1;
+    }
+    if (fc_origin != 0 && fc_h <= 0) {
+        printf("ERROR: -O needs a horizon: give -forecast H\n");
         return 1;
     }
     xitol_met = (met_esc == 2) ? -1.0e-3 : 1.0e-3;
@@ -1667,9 +3312,37 @@ int escalera_main(int argc, char *argv[])
     /* -zero, resolved against the names of the .pre files: each coefficient
        has to exist in the model asked for (its lag within p or q, its pair
        linked), or it is an error -- never a restriction ignored in silence. */
+    /* -echelon n1,n2,...: un indice por serie, en el orden de los ficheros.
+       Los ordenes cruzados son el mayor de ellos (p y q se dan 0 0, o ese). */
+    if (ech_arg) {
+        char buf[256], *tok, *save = NULL;
+        int  nn = 0, nmax = 0;
+        snprintf(buf, sizeof buf, "%s", ech_arg);
+        for (tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+            char *fin;
+            long v = strtol(tok, &fin, 10);
+            while (*fin == ' ') fin++;
+            if (*fin || v < 0 || v > ESC_MAXLAG || nn >= n_ser) { nn = -1; break; }
+            ech_n[++nn] = (int)v;
+            if ((int)v > nmax) nmax = (int)v;
+        }
+        if (nn != n_ser) {
+            printf("ERROR: -echelon: give %d Kronecker indices between 0 and %d, one per\n"
+                   "       series in the order of the files, separated by commas\n", n_ser, ESC_MAXLAG);
+            return 1;
+        }
+        if (!((p == 0 && q == 0) || (p == nmax && q == nmax))) {
+            printf("ERROR: -echelon: the cross orders are the largest index, %d: give 0 0\n", nmax);
+            return 1;
+        }
+        p = q = nmax;
+        ech_on = 1;
+    }
+
     opt_zero = 0;
     memset(cx_zar, 0, sizeof cx_zar);
     memset(cx_zma, 0, sizeof cx_zma);
+    memset(v_zar, 0, sizeof v_zar);  memset(v_zma, 0, sizeof v_zma);  v_nzeros = 0;
     if (zero_arg) {
         char buf[2048], *tok, *save = NULL;
         if (p == 0 && q == 0) {
@@ -1681,6 +3354,30 @@ int escalera_main(int argc, char *argv[])
             char kind[3] = "", lhs[ESC_NAMELEN] = "", rhs[ESC_NAMELEN] = "";
             int  k = 0, ti = 0, tj = 0, j, top;
             while (*tok == ' ') tok++;
+            {   /* lo propio: phi_SERIE[B^k] o theta_SERIE[B^k], solo en la ruta V */
+                char pt[8] = "", ser[ESC_NAMELEN] = "";
+                int  kk = 0, ti2 = 0, j2;
+                if (sscanf(tok, "%5[a-z]_%63[^[][B^%d]", pt, ser, &kk) == 3 &&
+                    (strcmp(pt, "phi") == 0 || strcmp(pt, "theta") == 0)) {
+                    int ar = strcmp(pt, "phi") == 0, tope;
+                    if (!opt_route_v) {
+                        printf("ERROR: -zero %s: an own coefficient can be held at zero on route V\n"
+                               "       (-route v, -echelon), where the own part is the vector's. On\n"
+                               "       route U it is the univariate model's, and its zeros are art's.\n", tok);
+                        return 1;
+                    }
+                    for (j2 = 1; j2 <= n_ser; j2++) if (strcmp(Ts[j2].name, ser) == 0) ti2 = j2;
+                    tope = ti2 ? (ech_on ? ech_n[ti2] : (ar ? p : q)) : 0;
+                    if (!ti2 || kk < 1 || kk > tope) {
+                        printf("ERROR: -zero: %s is not an own coefficient of the model (%s order %d)\n",
+                               tok, ti2 ? Ts[ti2].name : "no such series;", tope);
+                        return 1;
+                    }
+                    if (ar) v_zar[ti2][kk] = 1; else v_zma[ti2][kk] = 1;
+                    v_nzeros++;
+                    continue;
+                }
+            }
             if (sscanf(tok, "%2[ARM]%d[%63[^<]<-%63[^]]]", kind, &k, lhs, rhs) != 4 ||
                 (strcmp(kind, "AR") && strcmp(kind, "MA"))) {
                 printf("ERROR: -zero: '%s' is not of the form AR1[A<-B] or MA1[A<-B]\n", tok);
@@ -1710,6 +3407,21 @@ int escalera_main(int argc, char *argv[])
         opt_zero = 1;
     }
 
+    /* La forma echelon: su tabla de indices sobre la mascara de los ceros.
+       Los AR cruzados i <- j, solo en n_i - n_ij + 1 .. n_i; los MA, en
+       1 .. n_i.                                                            */
+    if (ech_on) {
+        int k, j;
+        for (i = 1; i <= n_ser; i++)
+            for (j = 1; j <= n_ser; j++) {
+                if (i == j) continue;
+                for (k = 1; k <= ESC_MAXLAG; k++) {
+                    if (k < ech_n[i] - ech_nrc(i, j) + 1 || k > ech_n[i]) cx_zar[k][i][j] = 1;
+                    if (k > ech_n[i]) cx_zma[k][i][j] = 1;
+                }
+            }
+    }
+
     /* -estwin N: the parameters are estimated on the first N observations of
        the FIRST series -- the others are cut at the same date -- and then
        held fixed while the forecast origin moves to the end of the data.   */
@@ -1725,10 +3437,25 @@ int escalera_main(int argc, char *argv[])
             }
         set_origin(nobs_full[1] - estwin);
     }
+    /* -O g: the origin of the forecast report. Checked here, with the full
+       lengths known; applied in esc_forecasts.                            */
+    if (fc_origin > 0) {
+        if (fc_origin > nobs_full[1]) {
+            printf("ERROR: -O %d is beyond the %d observations of %s\n",
+                   fc_origin, nobs_full[1], Ts[1].name);
+            return 1;
+        }
+        for (i = 1; i <= n_ser; i++)
+            if (nobs_full[i] - (nobs_full[1] - fc_origin) < 2) {
+                printf("ERROR: -O %d leaves %s without data\n", fc_origin, Ts[i].name);
+                return 1;
+            }
+    }
     if (build_stationary() != 0) {
         printf("ERROR: could not build the stationary series\n");
         return 2;
     }
+    if (det_monta() != 0) return 1;
 
     /* Las globales que leen los diagnosticos de drvarma. Los residuos
        arrancan donde arranca la ventana comun: su fecha se da directamente,
@@ -1756,6 +3483,15 @@ int escalera_main(int argc, char *argv[])
             FILE *f = i ? outputv : stdout;
             fprintf(f, "Program          : drvarma %s (ladder mode: .pre input)\n", DRVARMA_VERSION_FULL);
             fprintf(f, "Output File      : %s\n", outfile);
+            if (ech_on) {
+                int k3;
+                fprintf(f, "Model            : echelon form, Kronecker indices");
+                for (k3 = 1; k3 <= n_ser; k3++) fprintf(f, "%s%d", k3 > 1 ? "," : " ", ech_n[k3]);
+                fprintf(f, " (route V; the univariates' seasonal factors on the rows)\n");
+            } else if (opt_route_v)
+                fprintf(f, "Model            : VARMA(%d,%d), route V: the whole matrix free, the "
+                           "univariates' seasonal factors on the rows\n", p, q);
+            else
             fprintf(f, "Model            : VARMA with univariate diagonals; cross orders p=%d q=%d\n", p, q);
             if (opt_links) {
                 int li, lj, first = 1;
@@ -1774,22 +3510,42 @@ int escalera_main(int argc, char *argv[])
                 for (k = 1; k <= p; k++)
                     for (li = 1; li <= n_ser; li++)
                         for (lj = 1; lj <= n_ser; lj++)
-                            if (cx_zar[k][li][lj]) {
+                            if (cx_zar[k][li][lj] && li != lj &&      /* no los que quita la tabla de indices */
+                                !(ech_on && (k < ech_n[li] - ech_nrc(li, lj) + 1 || k > ech_n[li]))) {
                                 fprintf(f, "%sAR%d[%s<-%s]", first ? "" : ", ", k, Ts[li].name, Ts[lj].name);
                                 first = 0;
                             }
                 for (k = 1; k <= q; k++)
                     for (li = 1; li <= n_ser; li++)
                         for (lj = 1; lj <= n_ser; lj++)
-                            if (cx_zma[k][li][lj]) {
+                            if (cx_zma[k][li][lj] && li != lj && !(ech_on && k > ech_n[li])) {
                                 fprintf(f, "%sMA%d[%s<-%s]", first ? "" : ", ", k, Ts[li].name, Ts[lj].name);
                                 first = 0;
                             }
+                for (li = 1; li <= n_ser; li++)                      /* los propios (ruta V) */
+                    for (k = 1; k <= ESC_MAXLAG; k++) {
+                        if (v_zar[li][k]) { fprintf(f, "%sphi_%s[B^%d]", first ? "" : ", ", Ts[li].name, k); first = 0; }
+                        if (v_zma[li][k]) { fprintf(f, "%stheta_%s[B^%d]", first ? "" : ", ", Ts[li].name, k); first = 0; }
+                    }
                 fprintf(f, "\n");
             }
             fprintf(f, "Innovation cov.  : %s\n", want_diagcov ? "diagonal" : "full");
-            fprintf(f, "Deterministics   : %s\n", opt_redet ? "re-estimated" : "fixed at the .pre");
-            fprintf(f, "Univariate ARMA  : %s\n", opt_fixarma ? "fixed at the .pre" : "re-estimated jointly");
+            {   /* "re-estimated" y "fixed at the .pre" son las de siempre (las lee
+                   lib/outvarma); lo demas dice que se estima y de donde sale lo fijo */
+                int nj = 0, ng = 0, nt = 0, k2;
+                for (k2 = 1; k2 <= n_ser; k2++) {
+                    nj += det_n_etapa(k2, 1); ng += det_n_etapa(k2, 0); nt += n_det_free_params(&Tm[k2]);
+                }
+                if (nj == nt && nt > 0)     fprintf(f, "Deterministics   : re-estimated\n");
+                else if (nj > 0)            fprintf(f, "Deterministics   : re-estimated: %s (%d of %d); "
+                                                       "the rest fixed at %s\n", det_lista, nj, nt,
+                                                    ng > nj ? "the gate's values" : "the .pre");
+                else if (ng > 0)            fprintf(f, "Deterministics   : fixed at the gate's values "
+                                                       "(%d estimated there, series by series)\n", ng);
+                else                        fprintf(f, "Deterministics   : fixed at the .pre\n");
+            }
+            fprintf(f, "Univariate ARMA  : %s\n", opt_route_v ? "replaced by the vector's (route V)"
+                    : opt_fixarma ? "fixed at the .pre" : "re-estimated jointly");
             fprintf(f, "Estimation method: %d\n", met_esc);
             fprintf(f, "Likelihood       : %s\n", lik_label());
             fprintf(f, "Frequency        : %d\n", data_freq);
@@ -1803,6 +3559,13 @@ int escalera_main(int argc, char *argv[])
                         estwin, Ts[1].name, fs, fy);
             }
             if (fc_h > 0) fprintf(f, "Forecast horizon : %d\n", fc_h);
+            if (fc_origin != 0) {
+                int oy, os, og = fc_origin < 0 ? nobs_full[1] : fc_origin;
+                ObsToDate(Ts[1].begyear, Ts[1].begtime, og, Ts[1].freq, &oy, &os);
+                fprintf(f, "Forecast origin  : %d/%d, observation %d of %s (-O); the\n"
+                           "                   parameters and sigma2 are the estimation's\n",
+                        os, oy, og, Ts[1].name);
+            }
             fprintf(f, "\n");
             print_series_table(f);
             fprintf(f, "\n");
@@ -1825,6 +3588,7 @@ int escalera_main(int argc, char *argv[])
     xitol_met = -1.0e-3;
     quiet_mode = 1;
     cx_p = cx_q = 0;  cx_diagcov = 1;
+    det_etapa = 0;                       /* la puerta: su mascara */
     for (i = 1; i <= n_ser; i++) {
         real *x0, *x1;
         int   n0, k;
@@ -1853,6 +3617,7 @@ int escalera_main(int argc, char *argv[])
         free_vector(x0, 1, n0 > 0 ? n0 : 1);
     }
 
+    det_etapa = 1;                       /* el conjunto: la suya */
     act_m = n_ser;
     for (a = 1; a <= n_ser; a++) act[a] = a;
     for (a = 1; a <= n_ser; a++) lvar[a] = log(s2_uni[a] / s2_uni[1]);
@@ -1863,6 +3628,14 @@ int escalera_main(int argc, char *argv[])
     {
         int pass = (D.ifault == 0) &&
                    fabs(logL_gate - sum_uni) <= GATE_TOL * (1.0 + fabs(sum_uni));
+        /* BUG-0009: when the joint diagonal cannot be evaluated (D.ifault) the
+           gate said "joint diagonal 0.000000" and a difference of the size of
+           the SUM, and blamed the cast. Say that it failed, and why when the
+           likely cause is in sight: an own MA factor of a univariate optimum
+           on the invertibility wall, which elf accepts for one series and can
+           refuse in the system. Only the report changes.                    */
+        char wall[1024] = "";
+        int n_wall = D.ifault ? own_ma_outside(NULL, 0, wall, sizeof wall) : 0;
         for (i = 0; i < 2; i++) {
             FILE *f = i ? outputv : stdout;
             int k;
@@ -1878,31 +3651,65 @@ int escalera_main(int argc, char *argv[])
                         move[k] <= PRE_MOVE ? "" : n_trim[k] > 0 ? "  <- trimmed sample"
                                                                  : "  <- not an optimum");
             fprintf(f, "  %-14s %16.6f\n", "SUM", sum_uni);
-            fprintf(f, "  %-14s %16.6f\n", "joint diagonal", logL_gate);
-            fprintf(f, "  %-14s %16.3g\n", "difference", logL_gate - sum_uni);
+            if (D.ifault)
+                fprintf(f, "  %-14s %16s  (%s, code %d)\n", "joint diagonal",
+                        "not evaluated", fault_msg(D.ifault), D.ifault);
+            if (D.ifault && n_wall > 0)          /* lib/outvarma reads it */
+                fprintf(f, "  %-14s %s\n", "MA on the wall", wall);
+            if (!D.ifault) {
+                fprintf(f, "  %-14s %16.6f\n", "joint diagonal", logL_gate);
+                fprintf(f, "  %-14s %16.3g\n", "difference", logL_gate - sum_uni);
+            }
             fprintf(f, "  GATE: %s\n", pass ? "PASSED" : "FAILED");
+            if (n_wall > 0)
+                fprintf(f, "  Note: the diagonal system could not be evaluated at the univariate\n"
+                           "        optima, and an own MA factor sits on the invertibility wall\n"
+                           "        (inverse root modulus >= 1 - %.0e): %s.\n"
+                           "        Alone it passes; in the system the likelihood refused the point.\n"
+                           "        An MA root on the unit circle is a univariate model to\n"
+                           "        reconsider (over-differencing, a common factor).\n",
+                        MA_WALL_TOL, wall);
             for (k = 1; k <= n_ser; k++)
                 if (move[k] > PRE_MOVE && n_trim[k] > 0)
+                {
                     fprintf(f, "  Note: %s moved %.3g from its .pre, but the common window\n"
                                "        drops its first %d stationary observations: it is\n"
                                "        re-estimated on a different sample, and moving is legitimate.\n",
                             Ts[k].name, move[k], n_trim[k]);
+                    if (det_n_etapa(k, 0) > det_n_etapa(k, 1))
+                        fprintf(f, "        Its deterministic terms were re-estimated here too, on the\n"
+                                   "        common window, and are held at those values (-detbase file\n"
+                                   "        keeps the file's).\n");
+                    else if (det_n_etapa(k, 0) < n_det_free_params(&Tm[k]))
+                        fprintf(f, "        Its deterministic terms stay at the file's values (-detbase file).\n");
+                }
                 else if (move[k] > PRE_MOVE)
                 {
                     fprintf(f, "  Note: %s moved %.3g from its .pre on its own sample. A genuine\n"
                                "        .pre is a fixed point (it moves ~1e-5, the rounding of its six\n"
                                "        decimals): this one is a specification, not an optimum.\n",
                             Ts[k].name, move[k]);
-                    if (!opt_redet && n_det_free_params(&Tm[k]) > 0)
+                    if (det_n_etapa(k, 0) < n_det_free_params(&Tm[k]))
                         fprintf(f, "        Its deterministic terms stayed at their SEEDS: in a\n"
-                                   "        specification they are starting values -- use -redet.\n");
+                                   "        specification they are starting values -- use -redet,\n"
+                                   "        or -detbase gate to estimate them here and hold them.\n");
                 }
             fprintf(f, "\n");
         }
-        if (!pass) {
+        if (!pass && n_wall > 0)
+            printf("ERROR: the diagonal gate failed: the diagonal system could not be evaluated\n"
+                   "       at the univariate optima (%s), and an own MA factor is on the\n"
+                   "       invertibility wall: %s. Reconsider that univariate model.\n",
+                   fault_msg(D.ifault), wall);
+        else if (!pass && D.ifault)
+            printf("ERROR: the diagonal gate failed: the diagonal system could not be\n"
+                   "       evaluated at the univariate optima (%s). Nothing on top of it\n"
+                   "       can be trusted.\n", fault_msg(D.ifault));
+        else if (!pass)
             printf("ERROR: the diagonal gate failed (difference %.3g). The joint cast does\n"
                    "       not reproduce the univariate models; nothing on top of it can be\n"
                    "       trusted.\n", logL_gate - sum_uni);
+        if (!pass) {
             fit_free(&D);
             fclose(outputv);
             return 5;
@@ -1910,10 +3717,89 @@ int escalera_main(int argc, char *argv[])
     }
     fit_free(&D);
 
+    /* [3a'] -matrices: pasada la puerta, las tablas de Jenkins y Alavi y de
+       Tiao y Box sobre las estacionarias de la puerta (matrices.c), y nada
+       mas. K por omision: max(6, la frecuencia), y que la muestra de.     */
+    if (mat_pide) {
+        int K = mat_k > 0 ? mat_k : (data_freq > 6 ? data_freq : 6), t2, c2;
+        int tope = (n_stat - 3) / (n_ser + 1);
+        double **ww;
+        char nm[ESC_MAX + 1][ESC_NAMELEN_M];
+        if (mat_k == 0 && K > tope) K = tope;
+        ww = (double **)calloc((size_t)n_stat, sizeof(double *));
+        for (t2 = 0; t2 < n_stat; t2++) {
+            ww[t2] = (double *)calloc((size_t)n_ser, sizeof(double));
+            for (c2 = 0; c2 < n_ser; c2++) ww[t2][c2] = w[c2 + 1][t2 + 1];
+        }
+        for (c2 = 0; c2 < n_ser; c2++) snprintf(nm[c2], ESC_NAMELEN_M, "%s", Ts[c2 + 1].name);
+        rc = tb_matrices(outputv, ww, n_stat, n_ser, nm, K, mat_q);
+        for (t2 = 0; t2 < n_stat; t2++) free(ww[t2]);
+        free(ww);
+        printf("Full results written to %s\n", outfile);
+        fclose(outputv);
+        return rc ? 1 : 0;
+    }
+
+    /* [3a] -echelon search: pasada la puerta, la tabla de los indices, y nada
+       mas. No estima por maxima verosimilitud.                            */
+    if (ech_busca) {
+        rc = ech_search(outputv, ech_nmax, ech_sc);
+        printf("Full results written to %s\n", outfile);
+        fclose(outputv);
+        return rc ? 1 : 0;
+    }
+
+    /* [3b] La ruta V: pasada la puerta, lo propio pasa a ser el AR(p)/MA(q)
+       libre del vector, y lo demas del univariante, el factor de su fila. */
+    if (opt_route_v) {
+        int k2;
+        v_sustituye(p, q);
+        for (i = 0; i < 2; i++) {
+            FILE *f = i ? outputv : stdout;
+            fprintf(f, "=============================================================\n");
+            if (ech_on) {
+                fprintf(f, "  THE ECHELON FORM (route V), Kronecker indices");
+                for (k2 = 1; k2 <= n_ser; k2++) fprintf(f, "%s%d", k2 > 1 ? "," : " ", ech_n[k2]);
+                fprintf(f, "\n  Past the gate, each series' regular ARMA is replaced by a free\n");
+                fprintf(f, "  AR(n)/MA(n), n its index; the indices say which cross terms\n");
+                fprintf(f, "  exist. Its seasonal and fixed-frequency factors multiply its\n");
+                fprintf(f, "  whole row. The order of the series is part of the model.\n");
+            } else {
+            fprintf(f, "  ROUTE V: THE VECTOR FIRST\n");
+            fprintf(f, "  Past the gate, each series' regular ARMA is replaced by a free\n");
+            fprintf(f, "  AR(%d)/MA(%d), the vector's. Its seasonal and fixed-frequency\n", p, q);
+            fprintf(f, "  factors multiply its whole row, cross terms included.\n");
+            }
+            fprintf(f, "=============================================================\n");
+            fprintf(f, "  %-14s %22s %22s\n", "series", "univariate, regular", "row factor (degrees)");
+            for (k2 = 1; k2 <= n_ser; k2++)
+                fprintf(f, "  %-14s          AR(%d) MA(%d)           AR %d  MA %d\n", Ts[k2].name,
+                        v_uni_ar[k2], v_uni_ma[k2], v_fac_ar[k2], v_fac_ma[k2]);
+            for (k2 = 1; k2 <= n_ser; k2++) {
+                if (v_uni_ar[k2] > v_reg_ar[k2])
+                    fprintf(f, "  Note: %s's univariate model has a regular AR(%d): this model,\n"
+                               "        with %s = %d, does not contain it.\n", Ts[k2].name, v_uni_ar[k2],
+                            ech_on ? "its index" : "p", v_reg_ar[k2]);
+                if (v_uni_ma[k2] > v_reg_ma[k2])
+                    fprintf(f, "  Note: %s's univariate model has a regular MA(%d): this model,\n"
+                               "        with %s = %d, does not contain it.\n", Ts[k2].name, v_uni_ma[k2],
+                            ech_on ? "its index" : "q", v_reg_ma[k2]);
+                if (v_cero_ar[k2])
+                    fprintf(f, "  Note: with its zeros, %s's univariate AR is not stationary:\n"
+                               "        its own AR starts at zero.\n", Ts[k2].name);
+                if (v_cero_ma[k2])
+                    fprintf(f, "  Note: with its zeros, %s's univariate MA is not invertible:\n"
+                               "        its own MA starts at zero.\n", Ts[k2].name);
+            }
+            fprintf(f, "\n");
+        }
+    }
+
     /* [4] El diagonal OPTIMIZADO: la base del contraste y la semilla. */
     fit_run(&D, 1);
     if (D.ifault) {
         printf("ERROR: diagonal system failed: %s\n", fault_msg(D.ifault));
+        fprintf(outputv, "ERROR: diagonal system failed: %s\n", fault_msg(D.ifault));
         fclose(outputv);
         return 3;
     }
@@ -1932,6 +3818,18 @@ int escalera_main(int argc, char *argv[])
                     for (b2 = 0; b2 <= ESC_MAX; b2++) cAR[k][a][b2] = cMA[k][a][b2] = 0.0;
             for (a = 0; a <= ESC_MAX; a++)
                 for (b2 = 0; b2 <= ESC_MAX; b2++) qcov[a][b2] = 0.0;
+        }
+        if (opt_start_ols == 2) {
+            start_echelon();
+            printf("Start of the cross terms: %s\n", start_used);
+            fprintf(outputv, "Start of the cross terms: %s (-start echelon: Lutkepohl and "
+                             "Poskitt's stage II least squares, the whole model)\n", start_used);
+        } else if (opt_start_ols > 0 || (opt_start_ols < 0 && p > 0 && q == 0)) {
+            if (v_on) start_ols_v(); else start_ols();
+            printf("Start of the cross terms: %s\n", start_used);
+            fprintf(outputv, "Start of the cross terms: %s (%s: the original "
+                             "drvarma's init_varma, least squares)\n", start_used,
+                    opt_start_ols > 0 ? "-start ols" : "the default with q = 0");
         }
         quiet_mode = 0;
         fit_run(&F, 1);
@@ -1958,11 +3856,17 @@ int escalera_main(int argc, char *argv[])
         if (!is_diag) {
             real lr = 2.0 * (F.logL - logL_diag);
             real pv = 1.0 - chisq(lr > 0.0 ? lr : 0.0, ncross);
+            if (opt_route_v)
+                fprintf(outputv, "\nCross dynamics against the same model without cross terms (route V;\n"
+                                 "not against the univariate models, which are the yardstick):\n");
+            else
             fprintf(outputv, "\nCross dynamics against the diagonal system (the univariates):\n");
             fprintf(outputv, "  logL diagonal %.6f, logL full %.6f\n", logL_diag, F.logL);
             fprintf(outputv, "  LR = %.4f   df = %d   p-value = %.4f\n", lr, ncross, pv);
-            printf("LR against the univariates: %.4f (df %d, p = %.4f)\n", lr, ncross, pv);
+            printf("LR against the %s: %.4f (df %d, p = %.4f)\n",
+                   opt_route_v ? "model without cross terms" : "univariates", lr, ncross, pv);
         }
+        own_ma_outside(outputv, 1, NULL, 0);
         print_sigma(outputv, &F);
         print_matrices(&F.vm);
         print_roots(&F.vm);
@@ -1992,6 +3896,20 @@ int escalera_main(int argc, char *argv[])
             irf_bootstrap(&F, (F.vm.n < 40) ? 10 : 20, irfboot_n, outname, outputv);
     }
 
+    /* [5b] -factortest keeps the fitted matrices: it runs last, after the
+       forecasts, because it rewrites the structure of the model.          */
+    if (opt_factortest && F.ifault == 0 && v_on) {
+        int k2, a2, b2;
+        ft_P = F.vm.p;  ft_Q = F.vm.q;  ft_logL = F.logL;  ft_npar = F.npar;
+        ft_phi = tensor(0, ft_P, 1, n_ser, 1, n_ser);
+        ft_th  = tensor(0, ft_Q, 1, n_ser, 1, n_ser);
+        for (a2 = 1; a2 <= n_ser; a2++)
+            for (b2 = 1; b2 <= n_ser; b2++) {
+                for (k2 = 0; k2 <= ft_P; k2++) ft_phi[k2][a2][b2] = F.vm.phi[k2][a2][b2];
+                for (k2 = 0; k2 <= ft_Q; k2++) ft_th[k2][a2][b2]  = F.vm.theta[k2][a2][b2];
+            }
+    }
+
     /* [6] Forecasts. The estimated model is released first: the forecast
        rebuilds the stationary series at other lengths, and the cast fills
        buffers with the current one.                                      */
@@ -2001,8 +3919,23 @@ int escalera_main(int argc, char *argv[])
         for (i = 1; i <= np; i++) xf[i] = F.x[i];
         fit_free(&F);
         if (ok && fc_h > 0) {
-            rc = esc_forecasts(xf, s2, fc_h, estwin, outname);
+            rc = esc_forecasts(xf, s2, fc_h, estwin, fc_origin, outname);
             if (rc) printf("Forecasting failed (code %d)\n", rc);
+        }
+        if (ft_phi != NULL) {
+            /* el estado del ajuste, de vuelta: la muestra entera, la
+               estructura del modelo pedido y sus parametros */
+            set_origin(0);
+            act_m = n_ser;
+            for (a = 1; a <= n_ser; a++) act[a] = a;
+            cx_p = p; cx_q = q; cx_diagcov = want_diagcov; det_etapa = 1;
+            if (build_stationary() == 0) {
+                esc_unpack(xf);
+                v_factor_test(outputv, p, q);
+            }
+            free_tensor(ft_phi, 0, ft_P, 1, n_ser, 1, n_ser);
+            free_tensor(ft_th,  0, ft_Q, 1, n_ser, 1, n_ser);
+            ft_phi = ft_th = NULL;
         }
         free_vector(xf, 1, np);
     }

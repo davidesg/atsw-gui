@@ -1,0 +1,27 @@
+#! atsw_gui
+# SIM 3: la forma echelon. El ejemplo de la politica monetaria, desde Ayuda -> Ejemplos.
+ventana ATSW
+tamano 1100 700
+rotulo Cuatro series mensuales de Estados Unidos, de 1990 a 2007: la producción industrial, los precios, el petróleo y el tipo de los fondos federales.
+barra Ayuda
+submenu Ejemplos
+rotulo Lo abrimos desde Ayuda, Ejemplos. Los cuatro modelos univariantes ya están hechos en art.
+menu La política monetaria (SIM · forma echelon)
+espera 1500
+fila IPI
+rotulo La producción industrial, en logaritmos y con una diferencia, con su estacionalidad.
+espera 2000
+fila IPC
+rotulo Los precios, igual, con la guerra del Golfo y el huracán Katrina como intervenciones.
+espera 2000
+fila WTI
+rotulo El petróleo, en logaritmos y con una diferencia.
+espera 1500
+fila FF
+rotulo Y el tipo de interés, con una diferencia.
+espera 1500
+fila C1
+rotulo El caso C1 junta las cuatro. Un VARMA completo con cuatro series tiene demasiados parámetros: la forma echelon dice cuáles hacen falta. || El caso C uno junta las cuatro. Un VARMA completo con cuatro series tiene demasiados parámetros: la forma echelon dice cuáles hacen falta.
+espera 3000
+rotulo -
+salir

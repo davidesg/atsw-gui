@@ -9,6 +9,248 @@ Versions up to 0.4 were maintained as directory snapshots (`drvarma_v.01` …
 
 ## [5.0.0] — unreleased
 
+### Fixed — BUG-0011: an own zero on route V no longer stops the ladder
+
+On route V the own part starts at the univariate's regular polynomials, and
+the own zeros (`-zero "phi_A[B^k]"`) were applied to that start. What was
+left could be non-stationary (the gas furnace's CO2, an AR(5), without its
+B^5), and the ladder stopped at the diagonal system, on the screen only. Now
+such an own part starts at zero, with a note in the route V block, and the
+diagonal system's error also goes to the `.out`.
+
+### Added — `-matrices`: the identification by matrices
+
+After the gate, the tables of Jenkins and Alavi (1981, §3.3) and of Tiao and
+Box (1981, §4.1) on the gate's stationary series (those of `-echelon
+search`), and nothing else: R_k with Bartlett's standard errors, the partial
+correlation matrices S_k (Yule-Walker), Alavi's S_k(q) for q up to `-qmax`
+(default 2), their determinants with three or more series, and the stepwise
+autoregression with M(l), its p-value, AIC, diag Σ(l) and Φ_l with its
+t-ratios, each with its + − . symbols. To `K` lags, `-matrices K` (default
+max(6, frequency), within what the sample gives). It is the port's
+`identification_mv`, operation by operation: the battery checks it against
+the port on two systems to every printed digit. Give `0 0` as cross orders.
+
+### Added — `-O g`: the origin of the forecast report
+
+The ladder already forecast with fixed parameters from every origin
+(`NAME.recursive`); the report itself always left from the end of the
+estimation sample. `-O g` puts its origin at observation `g` of the first
+series, and `-O -1` at the current end of the data, with the parameters and
+σ² of the estimation, as in drtran. `-estwin N -O -1` is the tracking mode:
+new observations, the same parameters, their one-step errors in the ERR column
+and the forecast from the last datum. Without `-O` nothing changes. On the
+diagonal system the report from the last datum is fue's fixed-parameter
+forecast (relative error 1.2e-06).
+
+### Changed — `-deseason` works on the Box-Cox scale (BUG-0010)
+
+- The seasonal pattern was estimated on the differences of the raw levels,
+  subtracted in levels and added back to the level forecasts, and only then
+  came the Box-Cox log. A multiplicative pattern on a trending series is
+  additive only in logs, so the adjustment was at the wrong scale. The order
+  is now Box-Cox → d=1 → deseasonalization, as art and the Python port
+  (its BUG-0003): the dummies are estimated and subtracted on the Box-Cox
+  scale (without the rescale factor) and the forecasts, their bands and the
+  recursive forecasts are re-seasonalized there. With λ = 1 nothing changes;
+  with λ = 0 every `-deseason` number moves. `tests/banco/ref` regenerated
+  for its 11 `-deseason` cases, deliberately; the other cases are unchanged
+  byte for byte.
+
+### Fixed — the gate says when the diagonal system could not be evaluated (BUG-0009)
+
+- The gate printed "joint diagonal 0.000000" and a difference the size of
+  the sum when the joint likelihood failed, and blamed the cast. It now says
+  "not evaluated" with the reason and, when an own MA factor of a univariate
+  optimum sits on the invertibility wall, names it: that is the model to
+  reconsider. Only the report changes.
+
+### Fixed — `-deseason` in the right phase from any starting subperiod (BUG-0008)
+
+- The seasonal dummies were estimated in the phase of the first observation
+  and subtracted in the phase of the calendar, so a series that did not start
+  at subperiod 1 had its pattern removed shifted by `start_sub - 1` periods:
+  the adjustment added seasonal variance, silently. They are now rotated into
+  calendar phase, as the Python port already did. Series starting at
+  subperiod 1 do not change.
+
+### Added — the own MA factors, each read alone
+
+- The ladder does not take the invertible form of a coefficient: the
+  likelihood is evaluated only where the MA operator of the SYSTEM is
+  invertible (Mauricio 1995, sec. 3), and in a system inverting one element
+  of Theta is not the same model. So an own MA factor can end outside the
+  unit circle read alone, which fue never estimates (fue takes the
+  invertible in its cast, a rule of the univariate model).
+- When it happens the `.out` says so in a block, `OWN MA FACTORS NOT
+  INVERTIBLE, EACH READ ALONE`, factor by factor with its inverse-root
+  modulus, and the screen in one line (`WARNING: own MA factor(s) not
+  invertible read alone: ...`). Nothing else changes: no number, no stop.
+- Witness: muskrat and mink, VARMA(2,1), route U, from zero: the optimizer
+  stops (no lower point) with theta_MUSKRAT = 1.5483, logL −551.715772; from
+  ols it stops on the wall at −545.562324 with no own factor outside.
+  `tests/escalera/pruebas.sh` section 10m.
+
+### Added — `-zero` on own coefficients, on route V
+
+- `-zero "phi_WTI[B^2]"` or `"theta_IPC[B^1]"` holds an own coefficient at
+  zero on route V (`-route v`, `-echelon`): Tiao and Box's simplification on
+  the own part. The port's `own_zeros`, with the same numbers (the echelon
+  (2,1) of IPC and WTI with two own zeros: logL −630.160565, 14 parameters).
+  The row factor's test keeps the zero in its alternative.
+
+### Fixed — the header `-split` writes fits fue's format (BUG-0001)
+
+- `-split` wrote the source's whole path and the version on one free header
+  line. fue counts those lines with a 90-byte `fgets`, so a line of 89
+  characters or more counted as two and the ladder rejected the file it had
+  just written: with a long path, or with a `-dirty` version. The line now
+  carries the source's base name and is cut at 88 characters. `split.o` now
+  depends on the git hash, as the other two that print the version.
+
+### Added — `-echelon`: the echelon form with given Kronecker indices
+
+- `-echelon n1,n2,…`, on route V: one Kronecker index per series. Row r has
+  its own AR(n_r)/MA(n_r); the indices fix which cross lags exist and which
+  contemporaneous terms (`AR0[r<-c]`, the lower-triangular A₀). Lütkepohl and
+  Poskitt's reversed echelon form, the identified VARMA. Equal indices are
+  the VARMA(n,n) of `-route v`.
+- Homologated with the port (`Ladder(echelon=n, own="free")`) to six
+  decimals wherever both certify the optimum: IPC and WTI at (1,0), (1,1),
+  (2,1), (1,2); muskrat and mink at (1,0); IPI, IPC and WTI at (0,1,1), with
+  a row factor.
+- **`-echelon search`**: the Kronecker indices from the data, Lütkepohl and
+  Poskitt's stages I and II (a long VAR, then least squares per candidate
+  with one round of Hannan and Kavalieris' correction, and SC or HQ). It
+  gives the table and stops. The port's `echelon.search`, homologated on six
+  cases: the same candidates and choice and every number to six decimals.
+  The least squares are solved by singular values, as numpy's `lstsq`: the
+  normal equations gave other coefficients in the over-parameterised
+  candidates.
+- **`-start echelon`**: the stage II least squares as the start of the whole
+  echelon model, the port's `_echelon_start`, homologated on ten cases (the
+  same start, iterations and optimum wherever both certify). Not the
+  default: with indices larger than the data ask for it can start far worse
+  than zero.
+- **`-factortest` with unequal indices and A₀**: the alternative is another
+  echelon form with the same A₀ and the rows without the factor. Homologated
+  with the port's `factor_test` on eight cases, one with an MA row factor.
+
+### Added — `-route v`: the vector first, through the gate
+
+- Route V (Tiao and Box) used to mean specifications without univariate
+  models. It now goes through the same gate as route U: the univariate
+  models are the yardstick and give the mean, the deterministic terms and the
+  stationary series. Past the gate, each series' regular ARMA is replaced by
+  a free AR(p)/MA(q), so the whole VARMA(p,q) matrix is free, and its
+  seasonal and fixed-frequency factors multiply its whole row (the row factor
+  of the port's echelon form).
+- The LR is against the same model without cross terms. A note says when the
+  model does not contain a univariate's regular ARMA.
+- When the univariates' regular part is an AR(p) and there are no seasonal
+  factors, routes U and V give the same table. With a row factor and cross
+  terms, the VARMA(1,1) of IPI and WTI gives the port's number,
+  `Ladder(echelon=(1,1), own="free")`: −924.846133.
+- **`-factortest`**: the LR of the row factor, the fitted model against the
+  same rows with every position the factor reaches free. On the monetary
+  VAR(1) (IPI, IPC, WTI, FF): LR 6.16, 4 df, p 0.19. Checked against an
+  independent path (a hand-made file and `-zero`), to six decimals.
+- **The seed of route V is the whole matrix**: least squares of the VAR(p)
+  give the diagonal and the cross terms (the original drvarma's
+  `init_varma`, whole), the MA starts at zero, and Q takes the variances of
+  the exact diagonal fit and the least-squares residuals' correlation. With a
+  row factor each row is fitted on the series filtered by its factor. It is
+  the default with q = 0, and `-start ols` asks for it. On the gas furnace
+  VAR(6) it is admissible where route U's cross-only seed is not; in every
+  case measured it reaches the same optimum as from zero.
+
+### Added — `-det` and `-detbase`: which deterministic terms are estimated
+
+- `-redet` was all or nothing. `-det LIST` re-estimates only some of the
+  deterministic terms in the joint fit: a class (`seasonal`, `calendar`,
+  `interv`, `trend`), a series' class (`IPC:seasonal`) or single terms by the
+  name the output gives them (`"w0_IPC[step 8 1990]"`); `-redet` is
+  `-det all`. A shock common to several series is `-det` with its name in
+  each. Only what the file marks as free is freed.
+- `-detbase file|gate` says where the fixed ones stay: the file's values, or
+  the gate's, estimated series by series on the common window and then held.
+- **Changed by default:** a series the common window trims has its
+  deterministic terms re-estimated at the gate and held there (`-detbase
+  gate` for that series). Until now they stayed at the values of the longer
+  sample while its ARMA and mean were re-estimated on the short one.
+  `-detbase file` gives the old behaviour. Series that are not trimmed are
+  unchanged. In the ladder's battery one reference moves (`corto`: France
+  trimmed by a year; logL of the gate 43.308 → 43.743).
+- The mean is not part of this: it is estimated whenever the file estimates
+  it, as before.
+
+### Changed — the default start of the ladder: `ols` with q = 0
+
+- Without `-start`, the cross terms now start at the original drvarma's
+  least squares (`-start ols`) when q = 0, and at zero when there is an MA.
+  From zero, exact ML stalled after two iterations on the US monetary VARs
+  (drvarma-python BUG-0027); from `ols` every VAR measured reaches its
+  optimum, and none ends worse (`tests/rutas`: 16 monetary VARs, 29 golden
+  models). With q > 0 no start seeds the MA yet and `ols` is not better than
+  zero, so zero stays until the echelon form's start exists. `-start zero`
+  and `-start ols` still decide when given.
+- The `.out` says which start was used. The ladder's regression reference
+  moves in one case (the WTI pass-through): the same estimates to six
+  decimals, standard errors within 0.6 %, and the search now ends by the
+  gradient criterion.
+- `tests/rutas` gains the default-start run of the monetary cases, the
+  property `defecto` and `limites.txt` (known limits that are not going to be
+  fixed), apart from `abiertos.txt` (defects to fix).
+
+### Fixed — `-split -mean` seeds the mean at the sample mean (BUG-0007)
+
+- `-split -mean` wrote a free mean starting at zero. On series far from zero
+  (levels around 100, so 10000 with the factor) the gate's univariate fits
+  carried the level with the own AR, near a unit root, and the ladder on
+  those files ended 49 log-likelihood points below the `.inp` path's same
+  VAR(1). The seed is now the sample mean of the stationary series, as
+  `init_varma` and sima take it. Only the writer changes.
+
+### Fixed — `-start ols` falls back to zero for real (BUG-0006)
+
+- When the least-squares start was not admissible, `start_ols()` zeroed the
+  cross terms and then freed its check fit, whose last `shootx_esc` unpacks
+  the checked point and put the least-squares values back. The fit started
+  there and failed (AR nonstationary) while the `.out` said it started from
+  zero. The check fit is now freed first. Gas furnace, route V, VAR(6):
+  −2638.762693 from both starts, as the port (`Ladder._take_start`).
+
+### Fixed — con λ = 1 la Box-Cox es la de fue (lib/prewhiten BUG-0002)
+
+- La librería compartida (`lib/prewhiten`, `lib/fuepre/fuepre_forecast.c`)
+  transformaba con refactor·(y − 1). fue, el dueño del formato, drvec y los
+  portes transforman con refactor·y. Con d = 0 el −1 caía en la media: un
+  `.pre` de fue en niveles con media no era un óptimo aquí (la puerta movía
+  μ en el factor). Ahora es refactor·y, y su inversa y/refactor.
+- Sin cambio en los bancos: ningún caso tiene λ = 1 con d = 0 y media.
+
+### Added — `-start ols`: the original drvarma's start, in the ladder
+
+- `init_varma` of the `.inp` path brought to the ladder: least squares of the
+  VAR(p), with no constant, on the centred stationary series of the diagonal
+  state. It is the ladder's start PLUS the parameters of the relation:
+  - the free cross AR terms take Phi_k (Box and Jenkins: the cross term is
+    +Phi_k), with `-links` and `-zero` respected;
+  - Q's covariances take the residuals' correlation in the ladder's
+    normalisation, q_ab = r_ab sqrt(Q_aa Q_bb), with the gate's Q_aa;
+  - the cross MA terms stay at zero.
+- The own models are never seeded, on either route: the ladder's principle
+  (the univariate models first, from art and mtram). On route V the diagonal
+  fit has already estimated them. If elf does not accept the point, zero is
+  used and the `.out` says so.
+- The default stays `-start zero`: `tests/banco` (18 cases) and
+  `tests/escalera` are unchanged.
+- On the US monetary VAR (FRED; IPI, IPC, WTI, GS1) the zero start stops the
+  VAR(2) after 2 iterations at −1793.05, below the VAR(1) (drvarma-python
+  BUG-0027). From least squares it reaches −1741.275477, the same as the
+  port's `Ladder(start="ols")`: 46 parameters within 6e-6.
+  `tests/escalera` case 10b.
+
 ### Added — `-irfboot N`: bands for the impulse responses by parametric bootstrap
 
 - The ladder simulates the fitted model N times (the stationary VARMA of

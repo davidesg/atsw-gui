@@ -49,6 +49,13 @@ int main( int argc, char **argv )
    ok( !strcmp( a, "1/1851" ) && !strcmp( b, "1/1911" ) && v.nobs == 61, "la de drvarma: 1/1851 - 1/1911, 61" );
    ok( v.recorta[0] == 0 && v.recorta[1] == 1, "MINK pierde una, MUSKRAT ninguna" );
    ok( sis_diferenciadas( &s ) == 1, "una serie diferenciada" );
+   ok( !s.s[0].factor_fila && !sis_hay_factor_fila( &s ), "anuales: sin factor de fila" );
+   if ( argc > 3 ) {   /* argv[3]: un .pre mensual con factor anual (IPI_m07) */
+      Sistema f;
+      memset( &f, 0, sizeof f );
+      ok( sis_anade( &f, argv[3], why, sizeof why ) == 0 && f.s[0].factor_fila && sis_hay_factor_fila( &f ),
+          "IPI_m07: con factor anual, factor de fila" );
+   }
    k = sis_orden_puerta( &s, "puerta", av, 32 );
    ok( k == 7 && !strcmp( av[2], "0" ) && !strcmp( av[4], "-diagcov" ) && !strcmp( av[6], "puerta" ),
        "la orden de la puerta: A B 0 0 -diagcov -o puerta" );
@@ -104,6 +111,77 @@ int main( int argc, char **argv )
           "sin el par MINK <- MUSKRAT, su cero ya no va" );
       ok( sis_modelo_triangular( &mo, &r, perm, 2 ) == 1 && r.enlace[0][1] && !r.enlace[1][0],
           "triangular MINK, MUSKRAT: MUSKRAT recibe de MINK y no al revés" );
+   }
+   /* --- la ruta V y la forma echelon (docs/ESTUDIO-ruta-v.md, fase 1) ---- */
+   {
+      SisModelo mo, va;
+      char buf[2048], z[512], o[2048];
+      int j;
+#define ORDEN( MO, SAL ) do { \
+         k = sis_orden_modelo( &s, ( MO ), ( SAL ), buf, sizeof buf, av, 32 ); o[0] = 0; \
+         for ( j = 0; j < k; j++ ) { strcat( o, j ? " " : "" ); \
+            strcat( o, strrchr( av[j], '/' ) ? strrchr( av[j], '/' ) + 1 : av[j] ); } \
+         printf( "    %s\n", o ); } while ( 0 )
+
+      sis_modelo_defecto( &mo, 2 );
+      ok( mo.ruta == SIS_RUTA_U && mo.arranque == SIS_ARRANQUE_MOTOR && !mo.factortest,
+          "el modelo de partida va por la ruta U, con el arranque del motor" );
+      mo.p = 2;
+      snprintf( mo.zero, sizeof mo.zero, "phi_MINK[B^2],theta_MINK[B^1],AR2[MINK<-MUSKRAT]" );
+      ok( sis_ceros_validos( &s, &mo, z, sizeof z ) == 1 && !strcmp( z, "AR2[MINK<-MUSKRAT]" ),
+          "ruta U: los ceros propios no van (lo propio es el univariante)" );
+      mo.ruta = SIS_RUTA_V; mo.fixarma = 1; mo.arranque = SIS_ARRANQUE_OLS; mo.factortest = 1;
+      ok( sis_ceros_validos( &s, &mo, z, sizeof z ) == 2 &&
+          !strcmp( z, "phi_MINK[B^2],AR2[MINK<-MUSKRAT]" ),
+          "ruta V: phi_MINK[B^2] si, theta_MINK[B^1] no (q = 0)" );
+      ORDEN( &mo, "v" );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 2 0 -route v -zero phi_MINK[B^2],AR2[MINK<-MUSKRAT] "
+                      "-start ols -factortest -o v" ),
+          "la orden de la ruta V, sin -fixarma" );
+
+      sis_modelo_defecto( &mo, 2 );
+      mo.ruta = SIS_RUTA_E; mo.indices[0] = 1; mo.indices[1] = 0;
+      mo.p = 3; mo.enlace[1][0] = 0; mo.arranque = SIS_ARRANQUE_ECHELON;
+      snprintf( mo.zero, sizeof mo.zero,
+                "AR0[MINK<-MUSKRAT],MA1[MUSKRAT<-MINK],AR1[MUSKRAT<-MINK],theta_MUSKRAT[B^1],phi_MINK[B^1]" );
+      ok( sis_ceros_validos( &s, &mo, z, sizeof z ) == 2 &&
+          !strcmp( z, "MA1[MUSKRAT<-MINK],theta_MUSKRAT[B^1]" ),
+          "echelon 1,0: MA1 y theta_MUSKRAT si; AR0, AR1 cruzado y phi_MINK no" );
+      ok( sis_parametros_cruzados( &mo, 2 ) == 3, "echelon 1,0: MA1, AR0 y la covarianza = 3" );
+      ORDEN( &mo, "e" );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -echelon 1,0 "
+                      "-zero MA1[MUSKRAT<-MINK],theta_MUSKRAT[B^1] -start echelon -o e" ),
+          "la orden de la forma echelon: 0 0, sin -links" );
+
+      sis_modelo_vara( &mo, &va );
+      ORDEN( &va, "u" );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -diagcov -o u" ),
+          "la vara: los univariantes en diagonal, por la U, sin enlaces ni ceros" );
+      sis_modelo_orden_v( &va, 2, 3 );
+      ORDEN( &va, "o3" );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 3 0 -route v -o o3" ),
+          "una fila de la tabla de ordenes: el VAR(3) por la V, Sigma completa" );
+      k = sis_orden_busqueda( &s, 2, "HQ", "b", buf, sizeof buf, av, 32 ); o[0] = 0;
+      for ( j = 0; j < k; j++ ) { strcat( o, j ? " " : "" );
+         strcat( o, strrchr( av[j], '/' ) ? strrchr( av[j], '/' ) + 1 : av[j] ); }
+      printf( "    %s\n", o );
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -echelon search -nmax 2 -criterion HQ -o b" ),
+          "la busqueda de indices" );
+      ok( sis_orden_busqueda( &s, 3, "AIC", "b", buf, sizeof buf, av, 32 ) == -1,
+          "la busqueda: solo SC o HQ" );
+      k = sis_orden_matrices( &s, 8, "mt", buf, sizeof buf, av, 32 ); o[0] = 0;
+      for ( j = 0; j < k; j++ ) { strcat( o, j ? " " : "" );
+         strcat( o, strrchr( av[j], '/' ) ? strrchr( av[j], '/' ) + 1 : av[j] ); }
+      ok( !strcmp( o, "MUSKRAT_m03.pre MINK_m02.pre 0 0 -matrices 8 -o mt" ), "la identificacion por matrices" );
+      k = sis_orden_matrices( &s, 0, "mt", buf, sizeof buf, av, 32 );
+      ok( k == 7 && !strcmp( av[4], "-matrices" ) && !strcmp( av[5], "-o" ), "-matrices sin K: el del motor" );
+      mo.ruta = SIS_RUTA_U; mo.arranque = SIS_ARRANQUE_ECHELON;
+      ORDEN( &mo, "x" );
+      ok( !strstr( o, "-start" ), "-start echelon solo con la forma echelon" );
+      ok( sis_ruta_letra( SIS_RUTA_E ) == 'E' && sis_ruta_de_letra( 'v' ) == SIS_RUTA_V &&
+          sis_ruta_de_letra( 'x' ) == -1, "la letra de la ruta, y al reves" );
+      ok( sis_orden_modelo( &s, &mo, "x", buf, sizeof buf, av, 4 ) == -1, "si no cabe: -1" );
+#undef ORDEN
    }
    /* --- el rango (S10b) ------------------------------------------------ */
    {

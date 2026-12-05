@@ -47,8 +47,8 @@ La tabla lleva líneas `+---` **por dentro de su propia cabecera**:
  +----------------------------------------------------------------------------+   <- ¿abre?
  |       |       LEVEL        |              VARIATION              |         |
  | DATE  +--------------------+-------------------------------------+   ERR   |   <- y aquí
- |       |   VALUE   |  STD   | TRIMEST |  STD   |  ANUAL  |  STD   |         |
- |       |           |        |  /MONT  |        |         |        |         |
+ |       |   VALUE   |  STD   | QUARTER |  STD   | ANNUAL  |  STD   |         |
+ |       |           |        | /MONTH  |        |         |        |         |
  +----------------------------------------------------------------------------+   <- ¿cierra?
    3/1991   5260.9500        -   75.1500        -   74.6100        -   -2.3499   <- los datos
 ```

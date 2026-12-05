@@ -17,7 +17,13 @@
  *
  *   la cabecera   p, q, enlaces, Sigma completa o diagonal, deterministas y
  *                 ARMA univariantes fijos o reestimados, la ventana comun, y
- *                 la tabla de los modelos univariantes con su .pre
+ *                 la tabla de los modelos univariantes con su .pre; la ruta
+ *                 (U, V o la forma echelon con sus indices) y los ceros
+ *   la ruta V     las notas de su bloque (un orden por debajo del de un
+ *                 univariante), y el arranque de los terminos cruzados
+ *   la busqueda   de indices de la forma echelon (-echelon search): la tabla
+ *                 de candidatos y la eleccion; ese .out no trae modelo
+ *   el factor     de fila (-factortest): la LR, sus g.l. y su p
  *   LA PUERTA     por serie la logL, sigma2 y cuanto se movio del .pre (con la
  *                 razon: muestra recortada, o «no es un optimo»); la suma, la
  *                 conjunta diagonal, la diferencia y PASSED/FAILED. Si falla,
@@ -76,8 +82,12 @@ typedef struct {
    int           hay;
    OvPuertaSerie s[OV_MAX_SER];
    int           ns;
-   double        suma, conjunta, diferencia;
+   double        suma, conjunta, diferencia;   /* NAN si no se evaluo  */
    int           pasa;
+   int           no_evaluada;  /* el sistema diagonal no se pudo evaluar en
+                                  los optimos univariantes (drvarma BUG-0009) */
+   char          pared[256];   /* entonces, los MA propios en la pared de
+                                  invertibilidad: "y2 (1.0000), ..."        */
 } OvPuerta;
 
 typedef enum {
@@ -140,6 +150,33 @@ typedef struct {
    int    df_ge0, df_gt0;               /* sus grados (los de k<=0, k<0 son los mismos) */
 } OvCcf;
 
+/* Un candidato de la busqueda de indices de la forma echelon. */
+#define OV_MAX_CAND   256
+#define OV_MAX_NOTAS   16
+typedef struct {
+   char   indices[48];           /* «3,1», en el orden de las series        */
+   int    dim;                   /* parametros del candidato                */
+   double logdet, hq, sc;
+} OvCand;
+
+/* LA IDENTIFICACION POR MATRICES (-matrices; Jenkins y Alavi, Tiao y Box):
+ * los simbolos de cada matriz, + - ., por filas («+-.+» con m = 2 es la
+ * fila 1, «+ -», y la 2, «. +»), y la autorregresion por pasos.        */
+#define OV_MAX_MLAG 24
+#define OV_MAX_MQ    3
+typedef struct {
+   int    hay, K, n, T, qmax, df;
+   int    p_ml;                  /* «the last significant l», por M(l)    */
+   char   noms[OV_MAX_SER][OV_NOMBRE];
+   int    m;
+   char   r[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];       /* R_k          */
+   char   s[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];       /* S_k          */
+   char   sq[OV_MAX_MQ][OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];   /* S_k(q) */
+   char   ph[OV_MAX_MLAG][OV_MAX_SER * OV_MAX_SER + 1];      /* Phi_l, por t */
+   double M[OV_MAX_MLAG], pM[OV_MAX_MLAG], aic[OV_MAX_MLAG];
+   int    nM;
+} OvMatrices;
+
 typedef struct {
    /* la cabecera */
    int      p, q;
@@ -147,6 +184,46 @@ typedef struct {
    int      sigma_diagonal;
    int      det_reestimados;
    int      arma_fijos;
+
+   /* LA RUTA. 'U': cada serie con su univariante en la diagonal (la de
+    * siempre). 'V': -route v, Tiao y Box, lo propio es un AR(p)/MA(q) libre.
+    * 'E': la forma echelon (-echelon), que va por la ruta V; sus indices de
+    * Kronecker, uno por serie, y p = q = el mayor. En V y en E la LR es
+    * contra el mismo modelo sin terminos cruzados, no contra los
+    * univariantes (lr_sin_cruzados).                                     */
+   char     ruta;
+   int      indices[OV_MAX_SER];
+   int      nindices;
+   int      lr_sin_cruzados;
+   char     ceros[2048];         /* «Zero coefficients:», tal cual; ""       */
+   char     deterministas[160];  /* la linea «Deterministics», tal cual      */
+   char     arranque[200];       /* «Start of the cross terms: ...»; ""      */
+   /* las notas del bloque de la ruta V o de la forma echelon («MUSKRAT's
+    * univariate model has a regular AR(6): this model, with p = 2, does
+    * not contain it»), cada una en una linea                             */
+   char     notas_ruta[OV_MAX_NOTAS][256];
+   int      nnotas_ruta;
+
+   /* EL FACTOR DE FILA (-factortest). factor: 0 no se pidio, 1 contrastado,
+    * 2 no hay factor que contrastar (ninguna serie tiene factores
+    * estacionales). factor_cota: la busqueda sin el factor no certifico un
+    * optimo, asi que su logL y la LR son cotas inferiores.               */
+   int      factor;
+   double   factor_logl_con, factor_logl_sin, factor_lr, factor_p;
+   int      factor_npar_con, factor_npar_sin, factor_df, factor_cota;
+
+   /* LA BUSQUEDA DE INDICES (-echelon search): el .out no trae modelo
+    * estimado, solo la tabla. elegido es la eleccion por el criterio
+    * pedido (criterio_busqueda, «SC» o «HQ»); otro, la del otro.         */
+   int      busqueda;
+   int      busqueda_var;        /* el orden del VAR largo de la etapa I     */
+   int      busqueda_obs;        /* las observaciones de la etapa II         */
+   OvCand   cand[OV_MAX_CAND];
+   int      ncand;
+   char     criterio_busqueda[4], otro_criterio[4];
+   char     elegido[48], otro[48];
+   /* LA IDENTIFICACION POR MATRICES (-matrices): el .out no trae modelo */
+   OvMatrices mat;
    char     desde[16], hasta[16];
    int      nobs;                /* observaciones estacionarias comunes     */
    int      horizonte;           /* 0 si no se pidio prevision              */
@@ -225,6 +302,9 @@ const OvCcf *ov_ccf( const VarmaOut *v, int i, int j );
  * CCF de su par con el signo de k que toque. 0 si no la hay; *banda, si
  * no es NULL, recibe la banda 2/sqrt(n) (0 si no hay CCF).              */
 double ov_ccf_r( const VarmaOut *v, int a, int b, int k, double *banda );
+
+/* «3,1» a ind[]: devuelve cuantos (0 si no se lee). */
+int ov_lee_indices( const char *txt, int *ind, int max );
 
 /* El parametro que se llama asi, o NULL. */
 const OvParam *ov_param( const VarmaOut *v, const char *nombre );

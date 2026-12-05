@@ -171,6 +171,68 @@ if [ "$1" = 3456 ] && [ "$2" = 0 ] && python3 -c "import sys; sys.exit(0 if $3 <
 else
     falla "previsiones contra fue: $r (n, faltan, error relativo maximo)"
 fi
+# 10c. EL ORIGEN DEL INFORME (-O g): independiente de la ventana, como en
+#      drtran. Con -estwin 216 -O -1 el informe sale del ULTIMO dato con los
+#      parametros y la sigma2 de la ventana: es el seguimiento. Tiene que dar
+#      lo que fue da con parametros fijos en ese origen (la misma referencia
+#      de 10b), y lo que el propio .recursive lleva en su ultimo origen.
+origen() {   # <.forecast> <.recursive> <origen m/aaaa> -> "n max|fc-rec| maxrel|fc-fue|"
+python3 - "$1" "$2" $DX/fue_recursive_reference.csv "$3" <<'PY'
+import re, sys
+def filas(p, org):
+    d = {}
+    for l in open(p).read().splitlines():
+        t = l.replace(',', ' ').split()
+        if len(t) == 4 and t[2].isdigit() and t[0] == org:
+            d[(t[1], int(t[2]))] = float(t[3])
+    return d
+org = sys.argv[4]
+rec, ref = filas(sys.argv[2], org), filas(sys.argv[3], org)
+F, cur, h = {}, None, 0
+for l in open(sys.argv[1]).read().splitlines():
+    m = re.match(r"\s*Series \d+ \((\S+)\):", l)
+    if m:
+        cur, h = m.group(1), 0
+        continue
+    t = l.split()
+    if cur and len(t) >= 8 and re.match(r"\d+/\d{4}$", t[0]):
+        h += 1
+        F[(cur, h)] = float(t[1])
+if not F or set(F) != set(rec) or set(F) != set(ref):
+    print(len(F), 9, 9)
+else:
+    print(len(F), "%.3g" % max(abs(F[k] - rec[k]) for k in F),
+          "%.3g" % max(abs(F[k] - ref[k]) / abs(ref[k]) for k in F))
+PY
+}
+"$BIN" $DX/IPC_ES_ext.pre $DX/IPC_FR_ext.pre $DX/IPC_DE_ext.pre 0 0 -diagcov \
+    -forecast 24 -estwin 216 -O -1 -o "$TMP/fo" > "$TMP/fo.log" 2>&1
+set -- $(origen "$TMP/fo.forecast" "$TMP/fo.recursive" 11/2023)
+if [ "$1" = 72 ] && python3 -c "import sys; sys.exit(0 if $2 < 1e-4 and $3 < 1e-5 else 1)"; then
+    bien "-O -1: el informe sale del ultimo dato y coincide con fue (error relativo $3)"
+else
+    falla "-O -1 contra el .recursive y contra fue: $* (n, max abs, max rel)"
+fi
+grep -q "FORECAST ORIGIN : 11/2023" "$TMP/fo.out" \
+    && bien "-O -1: la tabla de fuf dice el origen 11/2023" \
+    || falla "-O -1: la tabla de fuf no dice el origen 11/2023"
+cmp -s "$TMP/fo.recursive" "$TMP/fc.recursive" \
+    && bien "-O no toca el .recursive ni la evaluacion" \
+    || falla "-O cambia el .recursive"
+"$BIN" $DX/IPC_ES_ext.pre $DX/IPC_FR_ext.pre $DX/IPC_DE_ext.pre 0 0 -diagcov \
+    -forecast 24 -estwin 216 -O 240 -o "$TMP/fg" > "$TMP/fg.log" 2>&1
+set -- $(origen "$TMP/fg.forecast" "$TMP/fg.recursive" 12/2021)
+if [ "$1" = 72 ] && python3 -c "import sys; sys.exit(0 if $2 < 1e-4 and $3 < 1e-5 else 1)"; then
+    bien "-O 240: el informe sale de 12/2021 y coincide con fue (error relativo $3)"
+else
+    falla "-O 240 contra el .recursive y contra fue: $* (n, max abs, max rel)"
+fi
+"$BIN" "$ES" "$FR" 0 0 -O -1 > "$TMP/oe.log" 2>&1
+grep -q "ERROR: -O needs a horizon" "$TMP/oe.log" \
+    && bien "-O sin -forecast: error claro" || falla "-O sin -forecast no avisa"
+"$BIN" "$ES" "$FR" 0 0 -forecast 4 -O 100000 > "$TMP/oe.log" 2>&1
+grep -q "ERROR: -O 100000 is beyond" "$TMP/oe.log" \
+    && bien "-O mayor que la muestra: error claro" || falla "-O mayor que la muestra no avisa"
 "$BIN" "$ES" "$FR" 0 0 -estwin 100 > "$TMP/ew.log" 2>&1
 rc=$?
 [ $rc -eq 1 ] && grep -q "needs a horizon" "$TMP/ew.log" \
@@ -374,6 +436,458 @@ cmp -s "$TMP/bt1.irfboot" "$TMP/bt2.irfboot" \
 "$BIN" "$WTI" "$ES" 1 0 -redet -irfboot 10 -o "$TMP/btr" > "$TMP/btr.log" 2>&1
 [ $? -ne 0 ] && grep -q "not -redet" "$TMP/btr.log" \
     && bien "-irfboot con -redet es un error" || falla "-irfboot acepta -redet"
+
+# 10b. -start ols: el arranque de drvarma original (init_varma) en la escalera.
+#     El VAR monetario de EE. UU. (FRED; IPI, IPC, WTI, GS1, ruta U): desde
+#     cero el VAR(2) se para a las 2 iteraciones por debajo del VAR(1)
+#     (drvarma-python BUG-0027); desde MCO llega al optimo, el mismo que el
+#     porte (Ladder(start="ols")) a 6 decimales.
+MON=$AQUI/data/monetario
+( cd "$TMP" && "$BIN" "$MON/IPI_m07.pre" "$MON/IPC_m07.pre" "$MON/WTI_m03.pre" "$MON/GS1_m01.pre" \
+    2 0 -start ols -o "$TMP/mols" ) > "$TMP/mols.log" 2>&1
+grep -q "^Start of the cross terms: ols" "$TMP/mols.log" \
+    && bien "-start ols: se usa" || falla "-start ols: no se usa ($(grep -a 'Start of' "$TMP/mols.log"))"
+cerca "-start ols: logL del VAR(2) monetario" -1741.275477 \
+    "$(awk '/^Exact log-likelihood/ {print $3; exit}' "$TMP/mols.log")" 1e-5
+"$BIN" "$MON/IPI_m07.pre" "$MON/GS1_m01.pre" 1 0 -start mco -o "$TMP/mmal" > "$TMP/mmal.log" 2>&1
+[ $? -ne 0 ] && bien "-start desconocido es un error" || falla "-start acepta un valor desconocido"
+
+# 10e. La mascara de las deterministas: -det y -detbase.
+#     Los IPC de Espana y Francia (11 armonicos libres cada uno) y, para las
+#     intervenciones, el IPC y el WTI del monetario (el escalon del Golfo y
+#     Katrina en el IPC; el impulso del Golfo en el WTI).
+det() { sed -n 's/^Deterministics   : //p' "$1" | head -1; }
+ll()  { awk '/^Exact log-likelihood/ {print $3; exit}' "$1"; }
+np()  { awk '/^Number of parameters/ {print $4; exit}' "$1"; }
+"$BIN" "$ES" "$FR" 1 0 -redet   -o "$TMP/dr" > /dev/null 2>&1
+"$BIN" "$ES" "$FR" 1 0 -det all -o "$TMP/da" > /dev/null 2>&1
+filtro2() { grep -av '^Program          : \|^Output File      : ' "$1"; }
+filtro2 "$TMP/dr.out" > "$TMP/dr.f"; filtro2 "$TMP/da.out" > "$TMP/da.f"
+[ -s "$TMP/dr.f" ] && cmp -s "$TMP/dr.f" "$TMP/da.f" && [ "$(det "$TMP/dr.out")" = "re-estimated" ] \
+    && bien "-det all es -redet (la misma salida)" || falla "-det all no es -redet"
+"$BIN" "$ES" "$FR" 1 0 -det IPC_FR:seasonal -o "$TMP/df" > /dev/null 2>&1
+[ "$(np "$TMP/df.out")" = 19 ] && [ "$(np "$TMP/dr.out")" = 30 ] \
+    && det "$TMP/df.out" | grep -q "IPC_FR:seasonal (11 of 22); the rest fixed at the .pre" \
+    && bien "-det SERIE:clase: solo los 11 armonicos de Francia (19 parametros de 30)" \
+    || falla "-det IPC_FR:seasonal: $(np "$TMP/df.out") parametros, $(det "$TMP/df.out")"
+"$BIN" "$ES" "$FR" 1 0 -o "$TMP/dn" > /dev/null 2>&1
+"$BIN" "$ES" "$FR" 1 0 -detbase gate -o "$TMP/dg" > /dev/null 2>&1
+cerca "-detbase gate con .pre genuinos sin recortar: el mismo logL (son un punto fijo)" \
+    "$(ll "$TMP/dn.out")" "$(ll "$TMP/dg.out")" 1e-5
+det "$TMP/dg.out" | grep -q "fixed at the gate's values (22 estimated there" \
+    && [ "$(det "$TMP/dn.out")" = "fixed at the .pre" ] \
+    && bien "-detbase gate: la cabecera dice de donde sale lo fijo" \
+    || falla "-detbase gate: $(det "$TMP/dg.out")"
+# la ventana recortada (el caso 7): por defecto, los de la serie recortada
+# los estima la puerta; -detbase file los deja en los del fichero
+"$BIN" "$TMP/ES_2003.pre" "$FR" 0 0 -diagcov -detbase file -o "$TMP/cf" > /dev/null 2>&1
+"$BIN" "$TMP/ES_2003.pre" "$FR" 0 0 -diagcov -detbase gate -o "$TMP/cg" > /dev/null 2>&1
+"$BIN" "$TMP/ES_2003.pre" "$FR" 0 0 -diagcov -redet        -o "$TMP/cr" > /dev/null 2>&1
+det "$TMP/corto.out" | grep -q "fixed at the gate's values (11 estimated there" \
+    && grep -q "re-estimated here too" "$TMP/corto.out" \
+    && bien "ventana recortada: por defecto la puerta reestima las deterministas de la serie recortada" \
+    || falla "ventana recortada, por defecto: $(det "$TMP/corto.out")"
+python3 -c "
+import sys
+f, d, g, r = map(float, sys.argv[1:5])
+sys.exit(0 if f < d < g and abs(g - r) < 1e-5 else 1)" \
+    "$(ll "$TMP/cf.out")" "$(ll "$TMP/corto.out")" "$(ll "$TMP/cg.out")" "$(ll "$TMP/cr.out")" \
+    && bien "ventana recortada: file < por defecto < gate, y gate = -redet en el diagonal" \
+    || falla "ventana recortada: logL $(ll "$TMP/cf.out") $(ll "$TMP/corto.out") $(ll "$TMP/cg.out") $(ll "$TMP/cr.out")"
+[ "$(np "$TMP/cg.out")" = 5 ] && [ "$(np "$TMP/cr.out")" = 27 ] \
+    && bien "-detbase gate las fija despues: 5 parametros en el conjunto; -redet, 27" \
+    || falla "-detbase gate: $(np "$TMP/cg.out") parametros; -redet, $(np "$TMP/cr.out")"
+# las intervenciones: una clase, un nombre, y el shock comun (el Golfo en los dos)
+MI=$MON/IPC_m07.pre; MW=$MON/WTI_m03.pre
+"$BIN" "$MI" "$MW" 1 0                 -o "$TMP/i0" > /dev/null 2>&1
+"$BIN" "$MI" "$MW" 1 0 -det interv     -o "$TMP/i1" > /dev/null 2>&1
+"$BIN" "$MI" "$MW" 1 0 -det "w0_IPC[step 8 1990],w0_WTI[impulse 8 1990]" -o "$TMP/i2" > /dev/null 2>&1
+"$BIN" "$MI" "$MW" 1 0 -redet          -o "$TMP/i3" > /dev/null 2>&1
+[ "$(np "$TMP/i0.out")" = 9 ] && [ "$(np "$TMP/i1.out")" = 21 ] && [ "$(np "$TMP/i2.out")" = 18 ] \
+    && [ "$(np "$TMP/i3.out")" = 32 ] \
+    && bien "-det interv (12 coeficientes) y -det con dos nombres, el Golfo en las dos series (9)" \
+    || falla "-det interv / nombres: parametros $(np "$TMP/i0.out") $(np "$TMP/i1.out") $(np "$TMP/i2.out") $(np "$TMP/i3.out")"
+python3 -c "
+import sys
+a, b, c, d = map(float, sys.argv[1:5])
+sys.exit(0 if a <= b + 1e-6 and b <= c + 1e-6 and c <= d + 1e-6 else 1)" \
+    "$(ll "$TMP/i0.out")" "$(ll "$TMP/i2.out")" "$(ll "$TMP/i1.out")" "$(ll "$TMP/i3.out")" \
+    && bien "-det: los modelos anidan (fijo <= el Golfo <= interv <= todo)" \
+    || falla "-det: no anidan: $(ll "$TMP/i0.out") $(ll "$TMP/i2.out") $(ll "$TMP/i1.out") $(ll "$TMP/i3.out")"
+grep -q "w0_IPC\[step 8 1990\]" "$TMP/i2.out" && ! grep -q "w0_IPC\[impulse 9 2005\]" "$TMP/i2.out" \
+    && bien "-det con un nombre: ese termino en la tabla, y no los demas" \
+    || falla "-det con un nombre: la tabla no es la pedida"
+"$BIN" "$MI" "$MW" 1 0 -det estacional -o "$TMP/ix" > "$TMP/ix.log" 2>&1
+[ $? -ne 0 ] && grep -q "does not match any deterministic term" "$TMP/ix.log" \
+    && bien "-det con un selector que no casa: error que dice como es" || falla "-det acepta un selector desconocido"
+"$BIN" "$MI" "$MW" 1 0 -det interv -irfboot 10 -o "$TMP/iy" > "$TMP/iy.log" 2>&1
+[ $? -ne 0 ] && bien "-irfboot con -det es un error" || falla "-irfboot acepta -det"
+
+# 10f. La ruta V (-route v): el vector primero, por la puerta. Pasada la
+#     puerta, el ARMA regular de cada serie es un AR(p)/MA(q) libre y sus
+#     factores estacionales multiplican la fila.
+diag() { awk '/logL diagonal/ {gsub(",", ""); print $3; exit}' "$1"; }
+suma() { awk '/^  SUM / {print $2; exit}' "$1"; }
+tabla() { sed -n '/ESTIMATED MODEL/,/^Exact log-likelihood/p' "$1"; }
+# caso golden: univariantes cuyo ARMA regular ES un AR(p), sin factores
+# estacionales. La V sustituye un AR(p) por un AR(p) libre: es la U.
+# Desde cero el punto de partida es el mismo (lo propio del univariante, los
+# cruzados a cero): la misma tabla, byte a byte. Con el arranque por defecto
+# la V siembra toda la matriz y la U solo los cruzados: el mismo optimo.
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0          -start zero -o "$TMP/vu1" > /dev/null 2>&1
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0 -route v -start zero -o "$TMP/vv1" > /dev/null 2>&1
+tabla "$TMP/vu1.out" > "$TMP/vu1.t"; tabla "$TMP/vv1.out" > "$TMP/vv1.t"
+[ -s "$TMP/vu1.t" ] && cmp -s "$TMP/vu1.t" "$TMP/vv1.t" \
+    && bien "ruta V, caso golden (WTI y GS2, AR(1); VAR(1)): la misma tabla que la ruta U" \
+    || falla "ruta V, caso golden VAR(1): la tabla no es la de la U"
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0 -route v -o "$TMP/vv1d" > /dev/null 2>&1
+grep -q "^Start of the cross terms: ols, the whole matrix" "$TMP/vv1d.out" \
+    && bien "ruta V: el arranque por defecto con q = 0 siembra toda la matriz, y lo dice" \
+    || falla "ruta V: $(grep -a 'Start of' "$TMP/vv1d.out")"
+cerca "ruta V, caso golden con la siembra de toda la matriz: el mismo logL" \
+    "$(ll "$TMP/vu1.out")" "$(ll "$TMP/vv1d.out")" 1e-5
+"$BIN" "$MON/GS1_m01.pre" "$MON/FF_m03.pre" 3 0          -o "$TMP/vu3" > /dev/null 2>&1
+"$BIN" "$MON/GS1_m01.pre" "$MON/FF_m03.pre" 3 0 -route v -o "$TMP/vv3" > /dev/null 2>&1
+cerca "ruta V, caso golden (GS1 y FF, AR(3); VAR(3)): el logL de la ruta U" \
+    "$(ll "$TMP/vu3.out")" "$(ll "$TMP/vv3.out")" 1e-5
+# el factor de fila: el IPI es AR(3) x AR(1)_12. Con p = 3 la V sin
+# cruzados es el univariante (la suma de la puerta); con cruzados difiere de
+# la U, porque en la V el AR(1)_12 multiplica tambien los cruzados de su fila
+"$BIN" "$MON/IPI_m07.pre" "$MON/FF_m03.pre" 3 0          -o "$TMP/fu" > /dev/null 2>&1
+"$BIN" "$MON/IPI_m07.pre" "$MON/FF_m03.pre" 3 0 -route v -o "$TMP/fv" > /dev/null 2>&1
+cerca "ruta V con factor de fila: sin cruzados es la suma de la puerta" \
+    "$(suma "$TMP/fv.out")" "$(diag "$TMP/fv.out")" 1e-5
+python3 -c "
+import sys
+u, v = float(sys.argv[1]), float(sys.argv[2])
+sys.exit(0 if abs(u - v) > 0.5 else 1)" "$(ll "$TMP/fu.out")" "$(ll "$TMP/fv.out")" \
+    && grep -q "IPI .*AR(3) MA(0) .*AR 12  MA 0" "$TMP/fv.out" \
+    && bien "ruta V con factor de fila: con cruzados no es la U (el AR(1)_12 va en toda la fila)" \
+    || falla "ruta V con factor de fila: logL U $(ll "$TMP/fu.out"), V $(ll "$TMP/fv.out")"
+# el VARMA(1,1) del IPI y el WTI: el mismo numero que la forma echelon del
+# porte con indices iguales, Ladder(echelon=(1,1), own=\"free\") (13
+# parametros, logL -924.846133, sin cruzados -929.168188)
+"$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 1 -route v -o "$TMP/v11" > /dev/null 2>&1
+cerca "ruta V, VARMA(1,1) con factor de fila: el logL del porte (echelon (1,1))" \
+    -924.846133 "$(ll "$TMP/v11.out")" 1e-5
+cerca "ruta V, VARMA(1,1): la V sin cruzados, la del porte" \
+    -929.168188 "$(diag "$TMP/v11.out")" 1e-5
+[ "$(np "$TMP/v11.out")" = 13 ] \
+    && grep -q "^Cross dynamics against the same model without cross terms" "$TMP/v11.out" \
+    && grep -q "^Univariate ARMA  : replaced by the vector's" "$TMP/v11.out" \
+    && grep -q "IPI's univariate model has a regular AR(3)" "$TMP/v11.out" \
+    && bien "ruta V: 13 parametros; dice contra que es el LR y que el AR(3) del IPI no cabe en p = 1" \
+    || falla "ruta V: la salida del VARMA(1,1) no dice lo que debe"
+# la siembra de toda la matriz: el horno de gas, VAR(6) (los ficheros de
+# BUG-0006). Sembrando solo los cruzados sobre lo propio del ajuste diagonal
+# (la U) el punto no es admisible y se vuelve a cero; sembrando toda la
+# matriz (la V) si lo es. El mismo optimo, -2638.762693.
+GAS=bugs/BUG-0006-repro
+"$BIN" "$GAS/GAS_v.inp" "$GAS/CO2_v.inp" 6 0          -o "$TMP/gu" > /dev/null 2>&1
+"$BIN" "$GAS/GAS_v.inp" "$GAS/CO2_v.inp" 6 0 -route v -o "$TMP/gv" > /dev/null 2>&1
+grep -q "^Start of the cross terms: zero (the ols start was not admissible)" "$TMP/gu.out" \
+    && grep -q "^Start of the cross terms: ols, the whole matrix" "$TMP/gv.out" \
+    && bien "horno de gas, VAR(6): la siembra de toda la matriz es admisible donde la de los cruzados no" \
+    || falla "horno de gas: U '$(grep -a 'Start of' "$TMP/gu.out")', V '$(grep -a 'Start of' "$TMP/gv.out")'"
+cerca "horno de gas, VAR(6), ruta V: logL" -2638.762693 "$(ll "$TMP/gv.out")" 1e-5
+cerca "horno de gas, VAR(6), ruta U: el mismo logL" "$(ll "$TMP/gv.out")" "$(ll "$TMP/gu.out")" 1e-5
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0 -route v -fixarma -o "$TMP/ve" > "$TMP/ve.log" 2>&1
+[ $? -ne 0 ] && grep -q "no univariate ARMA to hold" "$TMP/ve.log" \
+    && bien "-route v con -fixarma es un error" || falla "-route v acepta -fixarma"
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 0 0 -route v -o "$TMP/ve" > "$TMP/ve.log" 2>&1
+[ $? -ne 0 ] && bien "-route v con p = q = 0 es un error" || falla "-route v acepta p = q = 0"
+
+# 10g. -factortest: el contraste del factor de fila (ruta V). El IPI lleva
+#     un AR(1)_12; el WTI, nada. VAR(1): la restriccion son 2 (el retardo 13
+#     propio y el 13 cruzado del IPI salen del producto).
+lrf() { sed -n 's/.*row factor: LR = \([-0-9.]*\)   df = \([0-9]*\).*/\1 \2/p' "$1" | head -1; }
+sinf() { awk '/^    without it / {print $4; exit}' "$1"; }
+"$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 0 -route v -factortest -o "$TMP/ft1" > /dev/null 2>&1
+set -- $(lrf "$TMP/ft1.out")
+[ "${2:-}" = 2 ] && bien "-factortest, VAR(1): 2 grados de libertad" || falla "-factortest, VAR(1): g.l. ${2:-?}"
+cerca "-factortest, VAR(1): LR" 1.5532 "${1:-nan}" 1e-3
+# el mismo modelo sin el factor, por otro camino: un fichero del IPI con un
+# AR regular de orden 13 libre en 1, 12 y 13, y -zero en los cruzados que el
+# producto no alcanza. La escalera de siempre, sin -route v.
+python3 - "$MON/IPI_m07.pre" "$TMP/IPI_libre.inp" <<'PY'
+import sys
+L = open(sys.argv[1], errors="replace").read().split("\n")
+i = [k for k, l in enumerate(L) if "regular AR operators" in l][0]
+j = [k for k, l in enumerate(L) if "regular MA operators" in l][0]
+b = ["**Number and orders of regular AR operators:", "1 13", "**"]
+b += ["0.1 1" if lag in (1, 12, 13) else "0.000000 0" for lag in range(1, 14)]
+b += ["** Number and orders of annual AR operators:", "0"]
+open(sys.argv[2], "w").write("\n".join(L[:i] + b + L[j:]))
+PY
+Z=""
+for k in 2 3 4 5 6 7 8 9 10 11 12; do Z="$Z,AR$k[IPI<-WTI]"; done
+for k in 2 3 4 5 6 7 8 9 10 11 12 13; do Z="$Z,AR$k[WTI<-IPI]"; done
+"$BIN" "$TMP/IPI_libre.inp" "$MON/WTI_m03.pre" 13 0 -zero "${Z#,}" -o "$TMP/ft1i" > /dev/null 2>&1
+cerca "-factortest, VAR(1): el modelo sin el factor es el del camino independiente" \
+    "$(ll "$TMP/ft1i.out")" "$(sinf "$TMP/ft1.out")" 1e-5
+[ "$(np "$TMP/ft1i.out")" = 11 ] && grep -q "without it .* 11 parameters" "$TMP/ft1.out" \
+    && bien "-factortest, VAR(1): 11 parametros sin el factor, por los dos caminos" \
+    || falla "-factortest, VAR(1): parametros del modelo sin el factor"
+"$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 3 0 -route v -factortest -o "$TMP/ft3" > /dev/null 2>&1
+set -- $(lrf "$TMP/ft3.out")
+[ "${2:-}" = 6 ] && bien "-factortest, VAR(3): 6 grados de libertad" || falla "-factortest, VAR(3): g.l. ${2:-?}"
+"$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 0 -route v -factortest -forecast 6 -o "$TMP/ftf" > /dev/null 2>&1
+[ "$(lrf "$TMP/ftf.out")" = "$(lrf "$TMP/ft1.out")" ] && [ -s "$TMP/ftf.forecast" ] \
+    && bien "-factortest con -forecast: el mismo contraste, despues de prever" \
+    || falla "-factortest con -forecast: '$(lrf "$TMP/ftf.out")' frente a '$(lrf "$TMP/ft1.out")'"
+"$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 1 -route v -factortest -o "$TMP/ft11" > /dev/null 2>&1
+set -- $(lrf "$TMP/ft11.out")
+[ "${2:-}" = 2 ] && grep -q "with the row factor      logL    -924.846133    13 parameters" "$TMP/ft11.out" \
+    && python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) >= 0 else 1)" "${1:-nan}" \
+    && bien "-factortest, VARMA(1,1): parte del optimo del porte, 2 g.l., LR >= 0" \
+    || falla "-factortest, VARMA(1,1): $(lrf "$TMP/ft11.out")"
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0 -route v -factortest -o "$TMP/ftn" > /dev/null 2>&1
+grep -q "there is no" "$TMP/ftn.out" && grep -q "row factor to test" "$TMP/ftn.out" \
+    && bien "-factortest sin factores estacionales: lo dice" || falla "-factortest sin factor: no lo dice"
+"$BIN" "$MON/WTI_m03.pre" "$MON/GS2_m05.pre" 1 0 -factortest -o "$TMP/fte" > "$TMP/fte.log" 2>&1
+[ $? -ne 0 ] && bien "-factortest sin -route v es un error" || falla "-factortest sin -route v pasa"
+
+# 10h. -echelon: la forma echelon con los indices de Kronecker dados. Los
+#     numeros son los del porte, Ladder(echelon=n, own="free", start="zero"),
+#     en los casos en que los dos certifican el optimo.
+EI=$MON/IPC_m07.pre; EW=$MON/WTI_m03.pre
+ech() { "$BIN" "$EI" "$EW" 0 0 -echelon "$1" -o "$TMP/e$2" > "$TMP/e$2.log" 2>&1; }
+ech 1,0 10; ech 1,1 11; ech 2,1 21; ech 1,2 12
+cerca "echelon (1,0), IPC y WTI: el logL del porte" -638.329701 "$(ll "$TMP/e10.out")" 1e-5
+cerca "echelon (1,1): el logL del porte"            -630.843671 "$(ll "$TMP/e11.out")" 1e-5
+cerca "echelon (2,1): el logL del porte"            -629.155884 "$(ll "$TMP/e21.out")" 1e-5
+cerca "echelon (1,2): el logL del porte"            -628.703020 "$(ll "$TMP/e12.out")" 1e-5
+[ "$(np "$TMP/e10.out")" = 8 ] && [ "$(np "$TMP/e11.out")" = 12 ] && [ "$(np "$TMP/e21.out")" = 16 ] \
+    && [ "$(np "$TMP/e12.out")" = 15 ] \
+    && bien "echelon: 8, 12, 16 y 15 parametros, los del porte" \
+    || falla "echelon: parametros $(np "$TMP/e10.out") $(np "$TMP/e11.out") $(np "$TMP/e21.out") $(np "$TMP/e12.out")"
+# A_0: el termino contemporaneo r <- c existe solo si c < r y n_c > n_r
+grep -q "AR0\[WTI<-IPC\]" "$TMP/e21.out" && grep -q "AR0\[WTI<-IPC\]" "$TMP/e10.out" \
+    && ! grep -q "AR0\[" "$TMP/e12.out" && ! grep -q "AR0\[" "$TMP/e11.out" \
+    && bien "echelon: AR0[WTI<-IPC] en (2,1) y (1,0); ninguno en (1,2) ni en (1,1)" \
+    || falla "echelon: los terminos de A_0 no son los de la tabla de indices"
+# con los indices iguales es el VARMA(n,n) de la ruta V
+"$BIN" "$EI" "$EW" 1 1 -route v -o "$TMP/ev11" > /dev/null 2>&1
+cerca "echelon (1,1) es -route v 1 1" "$(ll "$TMP/ev11.out")" "$(ll "$TMP/e11.out")" 1e-5
+# tres series, con el factor de fila del IPI: (0,1,1)
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -echelon 0,1,1 -o "$TMP/e011" > /dev/null 2>&1
+cerca "echelon (0,1,1), IPI, IPC y WTI, con factor de fila: el logL del porte" \
+    -835.732462 "$(ll "$TMP/e011.out")" 1e-5
+[ "$(np "$TMP/e011.out")" = 19 ] && grep -q "^Model            : echelon form, Kronecker indices 0,1,1" "$TMP/e011.out" \
+    && bien "echelon (0,1,1): 19 parametros, y la cabecera dice los indices" \
+    || falla "echelon (0,1,1): $(np "$TMP/e011.out") parametros"
+"$BIN" "$EI" "$EW" 0 0 -echelon 1,1,0 -o "$TMP/ex" > "$TMP/ex.log" 2>&1
+[ $? -ne 0 ] && grep -q "give 2 Kronecker indices" "$TMP/ex.log" \
+    && bien "-echelon con otro numero de indices que de series es un error" || falla "-echelon acepta 3 indices para 2 series"
+"$BIN" "$EI" "$EW" 1 0 -echelon 2,1 -o "$TMP/ex" > "$TMP/ex.log" 2>&1
+[ $? -ne 0 ] && bien "-echelon con ordenes cruzados que no son 0 0 ni el mayor indice es un error" \
+    || falla "-echelon acepta p = 1 con indices 2,1"
+
+# 10i. -echelon search: la busqueda de los indices de Kronecker (etapas I y
+#     II de Lutkepohl y Poskitt). Los numeros son los de echelon.search del
+#     porte (search_row_factors, una pasada): la tabla entera coincide a seis
+#     decimales en los seis casos comparados. Aqui se fijan los indices
+#     elegidos y las filas bien condicionadas.
+elig() { sed -n 's/^  Chosen by [A-Z]*: \([0-9,]*\) .*/\1/p' "$1" | head -1; }
+otro() { sed -n 's/^  Chosen by .*(by [A-Z]*: \([0-9,]*\)).*/\1/p' "$1" | head -1; }
+fila() { awk -v n="$2" '$1 == n && NF >= 5 {print $2, $3; exit}' "$1"; }
+ncan() { sed -n 's/.* \([0-9]*\) candidates\..*/\1/p' "$1" | head -1; }
+"$BIN" "$EI" "$EW" 0 0 -echelon search -o "$TMP/s1" > /dev/null 2>&1
+[ "$(elig "$TMP/s1.out")" = "1,0" ] && [ "$(otro "$TMP/s1.out")" = "1,1" ] && [ "$(ncan "$TMP/s1.out")" = 16 ] \
+    && bien "echelon search, IPC y WTI: 16 candidatos, (1,0) por SC y (1,1) por HQ, como el porte" \
+    || falla "echelon search, IPC y WTI: $(elig "$TMP/s1.out") / $(otro "$TMP/s1.out"), $(ncan "$TMP/s1.out") candidatos"
+set -- $(fila "$TMP/s1.out" 1,0)
+[ "${1:-}" = 4 ] && bien "echelon search: (1,0) tiene 4 coeficientes" || falla "echelon search: dim de (1,0) ${1:-?}"
+cerca "echelon search: log|S| de (1,0), el del porte" 0.282751 "${2:-nan}" 1e-5
+set -- $(fila "$TMP/s1.out" 1,1)
+cerca "echelon search: log|S| de (1,1), el del porte" 0.202069 "${2:-nan}" 1e-5
+grep -q "long VAR(1) by least squares" "$TMP/s1.out" && ! grep -q "ESTIMATED MODEL" "$TMP/s1.out" \
+    && bien "echelon search: VAR(1) en la etapa I; da la tabla y no estima por MV" \
+    || falla "echelon search: la salida no es solo la tabla"
+"$BIN" ../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre 0 0 -echelon search -o "$TMP/s2" > /dev/null 2>&1
+[ "$(elig "$TMP/s2.out")" = "3,1" ] && bien "echelon search, almizclero y vison: (3,1), como el porte" \
+    || falla "echelon search, almizclero y vison: $(elig "$TMP/s2.out")"
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -echelon search -o "$TMP/s3" > /dev/null 2>&1
+[ "$(elig "$TMP/s3.out")" = "0,1,0" ] && [ "$(ncan "$TMP/s3.out")" = 64 ] && grep -q "filtered by its row factor" "$TMP/s3.out" \
+    && bien "echelon search con factor de fila (IPI, IPC, WTI): 64 candidatos, (0,1,0), como el porte" \
+    || falla "echelon search con factor de fila: $(elig "$TMP/s3.out"), $(ncan "$TMP/s3.out") candidatos"
+"$BIN" "$MON/IPI_m07.pre" "$EW" 0 0 -echelon search -nmax 2 -criterion HQ -o "$TMP/s4" > /dev/null 2>&1
+[ "$(elig "$TMP/s4.out")" = "2,0" ] && [ "$(ncan "$TMP/s4.out")" = 9 ] \
+    && bien "echelon search -nmax 2 -criterion HQ (IPI, WTI): 9 candidatos, (2,0), como el porte" \
+    || falla "echelon search HQ: $(elig "$TMP/s4.out")"
+# mas de 256 candidatos: los dos pasos de Hannan y Kavalieris
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" "$MON/FF_m03.pre" 0 0 -echelon search -nmax 4 -o "$TMP/s5" > /dev/null 2>&1
+[ "$(elig "$TMP/s5.out")" = "0,0,0,1" ] && [ "$(ncan "$TMP/s5.out")" = 8 ] && grep -q "Hannan and Kavalieris' two steps" "$TMP/s5.out" \
+    && bien "echelon search, cuatro series y -nmax 4: los dos pasos, 8 candidatos, (0,0,0,1), como el porte" \
+    || falla "echelon search en dos pasos: $(elig "$TMP/s5.out"), $(ncan "$TMP/s5.out") candidatos"
+"$BIN" "$EI" "$EW" 1 0 -echelon search -o "$TMP/sx" > "$TMP/sx.log" 2>&1
+[ $? -ne 0 ] && bien "-echelon search con ordenes cruzados distintos de 0 0 es un error" \
+    || falla "-echelon search acepta p = 1"
+
+# 10i'. -matrices: la identificacion por matrices (Jenkins y Alavi; Tiao y
+#     Box) sobre las estacionarias de la puerta. Los numeros son los de
+#     identification_mv del porte (corr_matrices, partial_corr_matrices,
+#     q_partial_corr_matrices, stepwise_ar, determinants) sobre la w del
+#     sistema diagonal del porte: coinciden en todas las cifras impresas.
+mrow() { awk -v e="$2" -v k="$3" -v s="$4" '$1 == e && $2 == k && $3 == s {print $4, $5; exit}' "$1"; }
+mstep() { awk -v l="$2" '$1 == "M" && $2 == l {print $3, $5, $6, $7; exit}' "$1"; }
+"$BIN" ../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre 0 0 -matrices -o "$TMP/m1" > /dev/null 2>&1
+grep -q "61 observations, 6 lags" "$TMP/m1.out" && ! grep -q "ESTIMATED MODEL" "$TMP/m1.out" \
+    && bien "-matrices, almizclero y vison: 61 observaciones, 6 retardos; da las tablas y no estima" \
+    || falla "-matrices: la cabecera o la salida no es la esperada"
+set -- $(mrow "$TMP/m1.out" R 1 MUSKRAT)
+[ "${1:-}" = 0.2231 ] && [ "${2:-}" = -0.6430 ] && bien "-matrices: R_1 del porte" || falla "-matrices: R_1 ${1:-?} ${2:-?}"
+set -- $(mrow "$TMP/m1.out" S 2 MUSKRAT)
+[ "${1:-}" = -0.2070 ] && [ "${2:-}" = 0.3223 ] && bien "-matrices: S_2 del porte (Yule-Walker)" || falla "-matrices: S_2 ${1:-?} ${2:-?}"
+set -- $(mrow "$TMP/m1.out" "S(1)" 2 MUSKRAT)
+[ "${1:-}" = 0.2295 ] && [ "${2:-}" = 1.2728 ] && bien "-matrices: S_2(1) de Alavi, del porte" || falla "-matrices: S_2(1) ${1:-?} ${2:-?}"
+set -- $(mstep "$TMP/m1.out" 1)
+[ "${1:-}" = 66.5861 ] && [ "${3:-}" = 716.6634 ] && [ "${4:-}" = 762.070047 ] \
+    && bien "-matrices: M(1) = 66.5861, el AIC y la diagonal de Sigma(1) del porte" || falla "-matrices: M(1) ${1:-?} ${3:-?} ${4:-?}"
+set -- $(mstep "$TMP/m1.out" 2)
+[ "${1:-}" = 8.6620 ] && [ "${2:-}" = 0.0701 ] && bien "-matrices: M(2) = 8.6620, p = 0.0701" || falla "-matrices: M(2) ${1:-?} ${2:-?}"
+awk '$1 == "P" && $2 == 1 && $3 == "MUSKRAT" {print $6, $7}' "$TMP/m1.out" | grep -q "^0.06 -6.20$" \
+    && bien "-matrices: las t de Phi_1 del porte" || falla "-matrices: las t de Phi_1"
+grep -q "By M(l) at 5%, the last significant l: 1\." "$TMP/m1.out" \
+    && bien "-matrices: por M(l), l = 1" || falla "-matrices: la lectura de M(l)"
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -matrices -qmax 1 -o "$TMP/m3" > /dev/null 2>&1
+set -- $(mstep "$TMP/m3.out" 3)
+[ "${1:-}" = 18.1120 ] && [ "${2:-}" = 0.0339 ] \
+    && bien "-matrices, tres series mensuales (con factor de fila): 12 retardos, M(3) del porte" || falla "-matrices, tres series: M(3) ${1:-?}"
+awk '$1 == "D" && $2 == 1 {print $3, $4; exit}' "$TMP/m3.out" | grep -q "^-0.008837 -0.01038$" \
+    && bien "-matrices: los determinantes |R_1| y |S_1| del porte" || falla "-matrices: los determinantes"
+! grep -q "^  S(2)" "$TMP/m3.out" && bien "-matrices -qmax 1: solo S_k(1)" || falla "-matrices -qmax 1 escribe S_k(2)"
+"$BIN" "$EI" "$EW" 1 0 -matrices -o "$TMP/mx" > /dev/null 2>&1
+[ $? -ne 0 ] && bien "-matrices con ordenes cruzados distintos de 0 0 es un error" || falla "-matrices acepta p = 1"
+
+# 10i''. BUG-0011: por la ruta V, un cero propio puede dejar no estacionario
+#     el AR del univariante del que arranca lo propio. Entonces arranca en
+#     cero, y la nota lo dice. El horno de gas (tiao_box): el CO2, un AR(5)
+#     en niveles, sin su B^5; con los nueve ceros de simplificar el VAR(6),
+#     la LR contra el VAR(6) (logL -2638.762693) es la de sima, 6.21 con 9 gl.
+B11=bugs/BUG-0011-repro
+llb11() { awk -v v="$2" '/^Exact log-likelihood:/ { d = $3 - v; if (d < 0) d = -d; ok = (d < 1e-4) } END { exit !ok }' "$1"; }
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -zero "phi_CO2[B^5]" -o "$TMP/b11a" > /dev/null 2>&1
+llb11 "$TMP/b11a.out" -2638.928626 \
+    && grep -q "with its zeros, CO2's univariate AR is not stationary" "$TMP/b11a.out" \
+    && bien "BUG-0011: ruta V con phi_CO2[B^5] = 0: estima (logL -2638.928626) y lo propio arranca en cero" \
+    || falla "BUG-0011: la ruta V con un cero propio no estima"
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -zero "AR1[CO2<-GAS], AR2[CO2<-GAS], AR3[GAS<-CO2], AR4[GAS<-CO2], AR4[CO2<-GAS], AR5[GAS<-CO2], AR5[CO2<-GAS], AR6[GAS<-CO2], phi_CO2[B^5]" -o "$TMP/b11b" > /dev/null 2>&1
+llb11 "$TMP/b11b.out" -2641.868329 \
+    && bien "BUG-0011: los nueve ceros de simplificar el VAR(6) del horno: logL -2641.868329 (LR 6.21, 9 gl)" \
+    || falla "BUG-0011: la simplificacion del horno no da -2641.868329"
+"$BIN" $B11/GAS.pre $B11/CO2.pre 6 0 -route v -o "$TMP/b11c" > /dev/null 2>&1
+llb11 "$TMP/b11c.out" -2638.762693 && ! grep -q "starts at zero" "$TMP/b11c.out" \
+    && bien "BUG-0011: sin ceros propios no cambia nada (VAR(6), -2638.762693)" \
+    || falla "BUG-0011: el VAR(6) del horno sin ceros ha cambiado"
+
+# 10j. -start echelon: la siembra de la etapa II de Lutkepohl y Poskitt. Es
+#     _echelon_start del porte: el mismo punto de partida (las mismas
+#     lambdas cuando hay que recoger las raices), las mismas iteraciones y
+#     el mismo optimo en los casos que certifican.
+ini() { sed -n 's/^Start of the cross terms: \(.*\) (-start echelon.*/\1/p' "$1" | head -1; }
+eche() { "$BIN" "$EI" "$EW" 0 0 -echelon "$1" -start echelon -o "$TMP/k$2" > "$TMP/k$2.log" 2>&1; }
+eche 1,0 10; eche 1,1 11; eche 2,1 21
+[ "$(ini "$TMP/k10.out")" = echelon ] && [ "$(ini "$TMP/k11.out")" = echelon ] \
+    && bien "-start echelon: el arranque se usa y lo dice" || falla "-start echelon: '$(ini "$TMP/k10.out")'"
+cerca "-start echelon, (1,0): el optimo del porte" -638.329701 "$(ll "$TMP/k10.out")" 1e-5
+cerca "-start echelon, (1,1): el optimo del porte" -630.843671 "$(ll "$TMP/k11.out")" 1e-5
+[ "$(ini "$TMP/k21.out")" = "echelon (AR x 0.388^k, MA x 0.459^k: inside the unit circle)" ] \
+    && bien "-start echelon, (2,1): las raices se recogen dentro con las lambdas del porte (0.388, 0.459)" \
+    || falla "-start echelon, (2,1): '$(ini "$TMP/k21.out")'"
+"$BIN" ../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre 0 0 -echelon 2,1 -start echelon -o "$TMP/km" > /dev/null 2>&1
+cerca "-start echelon, almizclero y vison (2,1): el logL del porte" -557.637479 "$(ll "$TMP/km.out")" 1e-5
+"$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -echelon 0,1,1 -start echelon -o "$TMP/kt" > /dev/null 2>&1
+cerca "-start echelon, (0,1,1) con factor de fila: el logL del porte" -835.732462 "$(ll "$TMP/kt.out")" 1e-5
+"$BIN" "$EI" "$EW" 1 1 -route v -start echelon -o "$TMP/kx" > "$TMP/kx.log" 2>&1
+[ $? -ne 0 ] && grep -q "give -echelon" "$TMP/kx.log" \
+    && bien "-start echelon sin -echelon es un error" || falla "-start echelon sin -echelon pasa"
+
+# 10k. -factortest con la forma echelon de indices desiguales y A_0. La
+#     alternativa es otra forma echelon con el mismo A_0 y las filas sin el
+#     factor. Los numeros son los de factor_test() del porte.
+"$BIN" "$EW" "$MON/IPI_m07.pre" 0 0 -echelon 1,0 -factortest -o "$TMP/fe1" > /dev/null 2>&1
+set -- $(lrf "$TMP/fe1.out")
+[ "${2:-}" = 1 ] && grep -q "AR0\[IPI<-WTI\]" "$TMP/fe1.out" \
+    && bien "-factortest, echelon (1,0) con A_0 y factor de fila: 1 grado de libertad" \
+    || falla "-factortest, echelon (1,0): g.l. ${2:-?}"
+cerca "-factortest, echelon (1,0): el LR del porte" 1.5851 "${1:-nan}" 1e-3
+"$BIN" "$EI" "$EW" "$MON/IPI_m07.pre" 0 0 -echelon 1,1,0 -factortest -o "$TMP/fe3" > /dev/null 2>&1
+set -- $(lrf "$TMP/fe3.out")
+[ "${2:-}" = 2 ] && bien "-factortest, echelon (1,1,0), tres series: 2 grados de libertad" \
+    || falla "-factortest, echelon (1,1,0): g.l. ${2:-?}"
+cerca "-factortest, echelon (1,1,0): el LR del porte" 0.9379 "${1:-nan}" 1e-3
+# un factor de fila MA: el IPI con un MA(1)_12 en vez de su AR(1)_12. A_0 por
+# el factor llega a los MA cruzados (M_0 = A_0).
+python3 - "$MON/IPI_m07.pre" "$TMP/IPI_ma12.inp" <<'PY'
+import sys
+L = open(sys.argv[1], errors="replace").read().split("\n")
+i = [k for k, l in enumerate(L) if "annual AR operators" in l][0]
+j = [k for k, l in enumerate(L) if "regular MA operators" in l][0]
+k = [k for k, l in enumerate(L) if "anual MA operators" in l][0]
+new = (L[:i] + ["** Number and orders of annual AR operators:", "0"] + L[j:k]
+       + ["** Number and orders of anual MA operators:", "1 1", "**", "-0.3 1"] + L[k + 2:])
+open(sys.argv[2], "w").write("\n".join(new))
+PY
+"$BIN" "$EW" "$TMP/IPI_ma12.inp" 0 0 -echelon 1,0 -factortest -o "$TMP/feg" > /dev/null 2>&1
+set -- $(lrf "$TMP/feg.out")
+[ "${2:-}" = 1 ] && bien "-factortest con un factor de fila MA y A_0: 1 grado de libertad" \
+    || falla "-factortest con factor MA: g.l. ${2:-?}"
+cerca "-factortest con un factor de fila MA: el LR del porte" 1.8973 "${1:-nan}" 1e-3
+"$BIN" "$MON/IPI_m07.pre" "$EW" 0 0 -echelon 0,1 -factortest -o "$TMP/fe0" > /dev/null 2>&1
+grep -q "there is nothing to test (0 df)" "$TMP/fe0.out" \
+    && bien "-factortest cuando la fila con factor no tiene terminos: nada que contrastar, y lo dice" \
+    || falla "-factortest con 0 g.l.: no lo dice"
+
+# 10l. -zero sobre lo propio, en la ruta V: phi_SERIE[B^k] y theta_SERIE[B^k].
+#     Es own_zeros del porte; los numeros son los suyos.
+"$BIN" "$EI" "$EW" 2 0 -route v                       -o "$TMP/z0" > /dev/null 2>&1
+"$BIN" "$EI" "$EW" 2 0 -route v -zero "phi_WTI[B^2]" -o "$TMP/z1" > /dev/null 2>&1
+[ "$(np "$TMP/z0.out")" = 12 ] && [ "$(np "$TMP/z1.out")" = 11 ] \
+    && grep -q "^Zero coefficients: phi_WTI\[B^2\]" "$TMP/z1.out" && ! grep -q "^  phi_WTI\[B^2\]" "$TMP/z1.out" \
+    && bien "-zero phi_WTI[B^2] en la ruta V: un parametro menos, fuera de la tabla, y la cabecera lo dice" \
+    || falla "-zero sobre lo propio: $(np "$TMP/z0.out") y $(np "$TMP/z1.out") parametros"
+python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= float(sys.argv[2]) + 1e-6 else 1)" \
+    "$(ll "$TMP/z1.out")" "$(ll "$TMP/z0.out")" \
+    && bien "-zero sobre lo propio: el modelo con el cero anida en el otro" \
+    || falla "-zero sobre lo propio: logL $(ll "$TMP/z1.out") por encima de $(ll "$TMP/z0.out")"
+"$BIN" "$EI" "$EW" 0 0 -echelon 2,1 -zero "phi_IPC[B^2],theta_IPC[B^1]" -o "$TMP/z2" > /dev/null 2>&1
+cerca "-zero sobre lo propio en la forma echelon (2,1): el logL del porte" -630.160565 "$(ll "$TMP/z2.out")" 1e-5
+[ "$(np "$TMP/z2.out")" = 14 ] && bien "-zero phi_IPC[B^2],theta_IPC[B^1]: 14 parametros, como el porte" \
+    || falla "-zero sobre lo propio, echelon (2,1): $(np "$TMP/z2.out") parametros"
+# con el contraste del factor de fila: el cero propio sigue a cero en la
+# alternativa (2 g.l.; el porte lo suelta y da 3: es un defecto suyo)
+"$BIN" "$MON/IPI_m07.pre" "$EW" 0 0 -echelon 1,1 -zero "theta_IPI[B^1]" -factortest -o "$TMP/z3" > /dev/null 2>&1
+cerca "-zero theta_IPI[B^1], echelon (1,1): el logL del porte" -925.559100 "$(ll "$TMP/z3.out")" 1e-5
+set -- $(lrf "$TMP/z3.out")
+[ "${2:-}" = 2 ] && bien "-factortest con un cero propio: 2 grados de libertad, el cero no se suelta" \
+    || falla "-factortest con un cero propio: g.l. ${2:-?}"
+"$BIN" "$EI" "$EW" 2 0 -zero "phi_WTI[B^2]" -o "$TMP/zx" > "$TMP/zx.log" 2>&1
+[ $? -ne 0 ] && grep -q "on route V" "$TMP/zx.log" \
+    && bien "-zero sobre lo propio en la ruta U es un error que dice por que" || falla "-zero sobre lo propio pasa en la ruta U"
+"$BIN" "$EI" "$EW" 2 0 -route v -zero "phi_WTI[B^3]" -o "$TMP/zx" > "$TMP/zx.log" 2>&1
+[ $? -ne 0 ] && grep -q "not an own coefficient of the model" "$TMP/zx.log" \
+    && bien "-zero sobre un retardo propio que no esta en el modelo es un error" || falla "-zero phi_WTI[B^3] pasa con p = 2"
+
+# 10m. los factores MA propios, cada uno leido solo. La escalera no toma el
+# invertible de un coeficiente (en un sistema no es el mismo modelo): un
+# factor propio puede acabar fuera del circulo, y el .out lo dice. Rata
+# almizclera y vison, VARMA(2,1), ruta U, desde cero: se para sin tocar el
+# muro del sistema (sin punto mas bajo, termcode 3) con
+# theta_MUSKRAT = 1,5483; desde ols, en el muro, sin factor propio fuera.
+MM="../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre"
+"$BIN" $MM 2 1 -start zero -o "$TMP/ow" > "$TMP/ow.log" 2>&1
+cerca "un MA propio fuera: el logL no cambia por avisarlo" -551.715772 "$(ll "$TMP/ow.out")" 1e-5
+grep -aq "^OWN MA FACTORS NOT INVERTIBLE, EACH READ ALONE:" "$TMP/ow.out" \
+    && grep -aq "MUSKRAT .*theta = 1.5482.*beyond the unit circle" "$TMP/ow.out" \
+    && bien "el .out dice el factor MA propio fuera del circulo, con su modulo" \
+    || falla "el .out no dice el MA propio de MUSKRAT fuera del circulo"
+grep -aq "^WARNING: own MA factor(s) not invertible read alone: MUSKRAT (1.5483)" "$TMP/ow.log" \
+    && bien "la pantalla lo avisa en una linea" || falla "la pantalla no avisa del MA propio"
+"$BIN" $MM 2 1 -start ols -o "$TMP/ow2" > "$TMP/ow2.log" 2>&1
+! grep -aq "OWN MA FACTORS NOT INVERTIBLE" "$TMP/ow2.out" && ! grep -aq "^WARNING: own MA" "$TMP/ow2.log" \
+    && bien "sin factor propio fuera, ni el .out ni la pantalla dicen nada" \
+    || falla "aviso de MA propio donde no lo hay"
 
 # 11. la regresion de la salida de la 5.0
 REF=$AQUI/ref

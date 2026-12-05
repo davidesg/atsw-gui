@@ -29,7 +29,8 @@ echo "lib/sistema"
 $CC -O0 -g -w $INC $GSL_CFLAGS "$L/sistema/test_sistema.c" "$L/sistema/sistema.c" \
     "$L/fuepre/fue_pre_reader.c" "$E/src/nlatools.c" "$L/dates/dates.c" "$L/fuedet/fuedet.c" \
     -o "$W/test_sistema" $GSL_LIBS -lm || exit 1
-"$W/test_sistema" "$L/outvarma/datos" "$L/outvec/datos" 2> /dev/null > "$W/sistema.txt"
+"$W/test_sistema" "$L/outvarma/datos" "$L/outvec/datos" \
+    "$E/tests/escalera/data/monetario/IPI_m07.pre" 2> /dev/null > "$W/sistema.txt"
 rc=$?
 grep -E "FALLA|fallos" "$W/sistema.txt"
 [ $rc -eq 0 ] || exit 1
@@ -84,6 +85,6 @@ if grep -q '^no hay' "$W/gui.txt"; then
     grep '^FAIL' "$W/gui.txt"
     exit $rc
 fi
-grep -E '^(FAIL|puerta|modelo|estimación|diagnosis|evaluación|simplificar|estructura|sim_gui)' "$W/gui.txt"
+grep -E '^(FAIL|puerta|modelo|estimación|diagnosis|evaluación|simplificar|estructura|ruta|sim_gui)' "$W/gui.txt"
 [ $rc -eq 0 ] || { echo "test_gui salio con $rc"; tail -20 "$W/gui_err.txt"; exit 1; }
 exit 0

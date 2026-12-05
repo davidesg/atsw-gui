@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "sistema.h"
+#include "outvarma.h"
 #include "fue_pre_reader.h"
 
 static void copia( char *d, size_t n, const char *s )
@@ -91,6 +92,7 @@ int sis_anade( Sistema *s, const char *ruta, char *why, size_t n )
    x->media    = tm.Imu != 0 || tm.mu != 0;
    ordenes( x->ar, sizeof x->ar, tm.NumAr1, tm.p1, tm.NumAr2, tm.p2, tm.sper );
    ordenes( x->ma, sizeof x->ma, tm.NumMa1, tm.q1, tm.NumMa2, tm.q2, tm.sper );
+   x->factor_fila = tm.NumAr2 + tm.NumMa2 + tm.NumAr1f + tm.NumMa1f > 0;
    s->n++;
    free_fue_pre( &tm, &ts, dm );
    return 0;
@@ -365,49 +367,231 @@ int sis_retroalimenta( const SisModelo *mo, int m )
    return 0;
 }
 
+/* La forma echelon (Lutkepohl y Poskitt; drvarma USER_GUIDE, -echelon): en
+ * la fila r, el AR cruzado r <- c esta en los retardos n_r - n_rc + 1 ...
+ * n_r, con n_rc = min(n_r + 1, n_c) si c va antes que r y min(n_r, n_c) si
+ * no. El retardo 0, si sale, es AR0[r<-c]. El MA cruzado, en 1 ... n_r.  */
+static int ech_ar_desde( const SisModelo *mo, int r, int c )
+{
+   int nr = mo->indices[r], nc = mo->indices[c];
+   int nrc = c < r ? ( nr + 1 < nc ? nr + 1 : nc ) : ( nr < nc ? nr : nc );
+   return nr - nrc + 1;
+}
+
 int sis_parametros_cruzados( const SisModelo *mo, int m )
 {
-   return sis_enlaces( mo, m ) * ( mo->p + mo->q ) + ( mo->diagcov ? 0 : m * ( m - 1 ) / 2 );
+   int r, c, n = 0;
+
+   if ( mo->ruta != SIS_RUTA_E )
+      return sis_enlaces( mo, m ) * ( mo->p + mo->q ) + ( mo->diagcov ? 0 : m * ( m - 1 ) / 2 );
+   for ( r = 0; r < m; r++ )
+      for ( c = 0; c < m; c++ )
+         if ( r != c ) n += ( mo->indices[r] - ech_ar_desde( mo, r, c ) + 1 ) + mo->indices[r];
+   return n + ( mo->diagcov ? 0 : m * ( m - 1 ) / 2 );
+}
+
+int sis_hay_factor_fila( const Sistema *s )
+{
+   int i;
+   for ( i = 0; i < s->n; i++ )
+      if ( s->s[i].factor_fila ) return 1;
+   return 0;
+}
+
+char sis_ruta_letra( int ruta )
+{
+   return ruta == SIS_RUTA_V ? 'V' : ruta == SIS_RUTA_E ? 'E' : 'U';
+}
+
+int sis_ruta_de_letra( char c )
+{
+   return c == 'U' || c == 'u' ? SIS_RUTA_U : c == 'V' || c == 'v' ? SIS_RUTA_V
+        : c == 'E' || c == 'e' ? SIS_RUTA_E : -1;
+}
+
+int sis_indices_texto( const SisModelo *mo, int m, char *out, size_t n )
+{
+   size_t usado = 0;
+   int i, w;
+
+   if ( !n ) return 0;
+   out[0] = 0;
+   for ( i = 0; i < m && i < SIS_MAX_SER; i++ ) {
+      w = snprintf( out + usado, n - usado, "%s%d", i ? "," : "", mo->indices[i] );
+      if ( w < 0 || (size_t) w >= n - usado ) return -1;
+      usado += (size_t) w;
+   }
+   return (int) usado;
+}
+
+void sis_modelo_de_out( const Sistema *s, SisModelo *mo, const void *varmaout )
+{
+   const VarmaOut *v = varmaout;
+   int i;
+
+   mo->p = v->p;
+   mo->q = v->q;
+   mo->ruta = v->ruta == 'V' ? SIS_RUTA_V : v->ruta == 'E' ? SIS_RUTA_E : SIS_RUTA_U;
+   memset( mo->indices, 0, sizeof mo->indices );
+   for ( i = 0; i < v->nindices && i < SIS_MAX_SER; i++ ) mo->indices[i] = v->indices[i];
+   mo->diagcov = v->sigma_diagonal;
+   /* «re-estimated» a secas es -redet (todos); «re-estimated: interv (12 of
+    * 23); ...» es un -det parcial, que la GUI no maneja todavia.        */
+   mo->redet = !strcmp( v->deterministas, "re-estimated" );
+   mo->fixarma = v->arma_fijos;
+   sis_enlaces_de_texto( s, mo, v->enlaces );
+   copia( mo->zero, sizeof mo->zero, v->ceros );
+   mo->factortest = v->factor != 0;
+}
+
+void sis_modelo_vara( const SisModelo *mo, SisModelo *vara )
+{
+   int a, b;
+   *vara = *mo;
+   vara->p = vara->q = 0;
+   vara->diagcov = 1;
+   vara->ruta = SIS_RUTA_U;
+   memset( vara->indices, 0, sizeof vara->indices );
+   vara->zero[0] = 0;
+   /* sin cruzados, -links sobra (y drvarma lo rechaza con p = q = 0) */
+   for ( a = 0; a < SIS_MAX_SER; a++ )
+      for ( b = 0; b < SIS_MAX_SER; b++ ) vara->enlace[a][b] = a != b;
+   vara->arranque = SIS_ARRANQUE_MOTOR;
+   vara->factortest = 0;
+}
+
+/* Guarda una cadena en buf, tras lo usado; NULL si no cabe. */
+static char *guarda( char *buf, size_t nbuf, size_t *usado, const char *txt )
+{
+   size_t k = strlen( txt ) + 1;
+   char *d;
+   if ( *usado + k > nbuf ) return NULL;
+   d = buf + *usado;
+   memcpy( d, txt, k );
+   *usado += k;
+   return d;
 }
 
 int sis_orden_modelo( const Sistema *s, const SisModelo *mo, const char *salida,
                       char *buf, size_t nbuf, const char **argv, int max )
 {
-   int i, k = 0, l;
-   char *pp, *qq, *ln;
+   int i, k = 0, e = mo->ruta == SIS_RUTA_E, u = mo->ruta == SIS_RUTA_U;
+   size_t usado = 0;
+   char tmp[2048];
+   const char *x;
 
-   if ( nbuf < 64 || s->n + 18 > max ) return -1;
-   pp = buf;
-   qq = buf + 16;
-   ln = buf + 32;
-   snprintf( pp, 16, "%d", mo->p );
-   snprintf( qq, 16, "%d", mo->q );
-   l = sis_enlaces_texto( s, mo, ln, nbuf - 32 );
-   if ( l < 0 ) return -1;
+#define PON( a ) do { if ( k >= max ) return -1; argv[k++] = ( a ); } while ( 0 )
+#define GUARDA( t ) ( ( x = guarda( buf, nbuf, &usado, ( t ) ) ) ? x : NULL )
 
-   for ( i = 0; i < s->n; i++ ) argv[k++] = s->s[i].ruta;
-   argv[k++] = pp;
-   argv[k++] = qq;
-   if ( mo->diagcov ) argv[k++] = "-diagcov";
-   if ( l > 0 ) { argv[k++] = "-links"; argv[k++] = ln; }
-   if ( mo->redet ) argv[k++] = "-redet";
-   if ( mo->fixarma ) argv[k++] = "-fixarma";
-   if ( mo->metodo == 2 ) { argv[k++] = "-m"; argv[k++] = "2"; }
-   if ( mo->hessian == 1 ) { argv[k++] = "-hessian"; argv[k++] = "bfgs"; }
-   {
-      /* -zero, con los coeficientes que el modelo tiene; en buf, tras los
-       * enlaces.                                                         */
-      size_t usado = 32 + (size_t) l + 1;
-      if ( usado < nbuf && sis_ceros_validos( s, mo, buf + usado, nbuf - usado ) > 0 ) {
-         argv[k++] = "-zero";
-         argv[k++] = buf + usado;
+   for ( i = 0; i < s->n; i++ ) PON( s->s[i].ruta );
+   snprintf( tmp, sizeof tmp, "%d", e ? 0 : mo->p );
+   if ( !GUARDA( tmp ) ) return -1;
+   PON( x );
+   snprintf( tmp, sizeof tmp, "%d", e ? 0 : mo->q );
+   if ( !GUARDA( tmp ) ) return -1;
+   PON( x );
+   if ( mo->ruta == SIS_RUTA_V ) { PON( "-route" ); PON( "v" ); }
+   if ( e ) {
+      if ( sis_indices_texto( mo, s->n, tmp, sizeof tmp ) < 0 || !GUARDA( tmp ) ) return -1;
+      PON( "-echelon" ); PON( x );
+   }
+   if ( mo->diagcov ) PON( "-diagcov" );
+   if ( !e ) {
+      int l = sis_enlaces_texto( s, mo, tmp, sizeof tmp );
+      if ( l < 0 ) return -1;
+      if ( l > 0 ) {
+         if ( !GUARDA( tmp ) ) return -1;
+         PON( "-links" ); PON( x );
       }
    }
-   if ( mo->lik == 1 ) { argv[k++] = "-lik"; argv[k++] = "shea"; }
-   if ( mo->lik == 2 ) { argv[k++] = "-lik"; argv[k++] = "both"; }
-   argv[k++] = "-o";
-   argv[k++] = salida;
+   if ( mo->redet ) PON( "-redet" );
+   if ( mo->fixarma && u ) PON( "-fixarma" );
+   if ( mo->metodo == 2 ) { PON( "-m" ); PON( "2" ); }
+   if ( mo->hessian == 1 ) { PON( "-hessian" ); PON( "bfgs" ); }
+   /* -zero, con los coeficientes que el modelo tiene. */
+   if ( sis_ceros_validos( s, mo, tmp, sizeof tmp ) > 0 ) {
+      if ( !GUARDA( tmp ) ) return -1;
+      PON( "-zero" ); PON( x );
+   }
+   if ( mo->lik == 1 ) { PON( "-lik" ); PON( "shea" ); }
+   if ( mo->lik == 2 ) { PON( "-lik" ); PON( "both" ); }
+   switch ( mo->arranque ) {
+   case SIS_ARRANQUE_CERO:    PON( "-start" ); PON( "zero" ); break;
+   case SIS_ARRANQUE_OLS:     PON( "-start" ); PON( "ols" ); break;
+   case SIS_ARRANQUE_ECHELON: if ( e ) { PON( "-start" ); PON( "echelon" ); } break;
+   default: break;
+   }
+   if ( mo->det[0] ) {
+      if ( !GUARDA( mo->det ) ) return -1;
+      PON( "-det" ); PON( x );
+   }
+   if ( mo->detbase == 1 ) { PON( "-detbase" ); PON( "file" ); }
+   if ( mo->detbase == 2 ) { PON( "-detbase" ); PON( "gate" ); }
+   if ( mo->factortest && !u ) PON( "-factortest" );
+   PON( "-o" );
+   PON( salida );
    return k;
+#undef PON
+#undef GUARDA
+}
+
+void sis_modelo_orden_v( SisModelo *mo, int m, int p )
+{
+   sis_modelo_defecto( mo, m );
+   mo->ruta = SIS_RUTA_V;
+   mo->p = p;
+   mo->q = 0;
+}
+
+int sis_orden_busqueda( const Sistema *s, int nmax, const char *criterio,
+                        const char *salida, char *buf, size_t nbuf,
+                        const char **argv, int max )
+{
+   int i, k = 0;
+   size_t usado = 0;
+   char tmp[32];
+   const char *x;
+
+#define PON( a ) do { if ( k >= max ) return -1; argv[k++] = ( a ); } while ( 0 )
+   for ( i = 0; i < s->n; i++ ) PON( s->s[i].ruta );
+   PON( "0" ); PON( "0" );
+   PON( "-echelon" ); PON( "search" );
+   if ( nmax > 0 ) {
+      snprintf( tmp, sizeof tmp, "%d", nmax );
+      if ( !( x = guarda( buf, nbuf, &usado, tmp ) ) ) return -1;
+      PON( "-nmax" ); PON( x );
+   }
+   if ( criterio && criterio[0] ) {
+      if ( strcmp( criterio, "SC" ) && strcmp( criterio, "HQ" ) ) return -1;
+      PON( "-criterion" ); PON( criterio );
+   }
+   PON( "-o" );
+   PON( salida );
+   return k;
+#undef PON
+}
+
+int sis_orden_matrices( const Sistema *s, int K, const char *salida,
+                        char *buf, size_t nbuf, const char **argv, int max )
+{
+   int i, k = 0;
+   size_t usado = 0;
+   char tmp[32];
+   const char *x;
+
+#define PON( a ) do { if ( k >= max ) return -1; argv[k++] = ( a ); } while ( 0 )
+   for ( i = 0; i < s->n; i++ ) PON( s->s[i].ruta );
+   PON( "0" ); PON( "0" );
+   PON( "-matrices" );
+   if ( K > 0 ) {
+      snprintf( tmp, sizeof tmp, "%d", K );
+      if ( !( x = guarda( buf, nbuf, &usado, tmp ) ) ) return -1;
+      PON( x );
+   }
+   PON( "-o" );
+   PON( salida );
+   return k;
+#undef PON
 }
 
 int sis_enlaces_de_texto( const Sistema *s, SisModelo *mo, const char *txt )
@@ -452,20 +636,37 @@ int sis_ceros_validos( const Sistema *s, const SisModelo *mo, char *out, size_t 
 {
    char buf[2048], *tok;
    size_t usado = 0;
-   int cuantos = 0;
+   int cuantos = 0, e = mo->ruta == SIS_RUTA_E;
 
    if ( !n ) return 0;
    out[0] = 0;
    copia( buf, sizeof buf, mo->zero );
    for ( tok = strtok( buf, "," ); tok; tok = strtok( NULL, "," ) ) {
-      char kind[3] = "", a[SIS_NOMBRE] = "", b[SIS_NOMBRE] = "";
+      char kind[8] = "", a[SIS_NOMBRE] = "", b[SIS_NOMBRE] = "", cola[4] = "";
       int k = 0, ia, ib, top, w;
       while ( *tok == ' ' ) tok++;
-      if ( sscanf( tok, "%2[ARM]%d[%63[^<]<-%63[^]]]", kind, &k, a, b ) != 4 ) continue;
-      top = !strcmp( kind, "AR" ) ? mo->p : !strcmp( kind, "MA" ) ? mo->q : 0;
-      ia = indice( s, a ); ib = indice( s, b );
-      if ( k < 1 || k > top || ia < 0 || ib < 0 || ia == ib || !mo->enlace[ia][ib] ) continue;
-      w = snprintf( out + usado, n - usado, "%s%s%d[%s<-%s]", usado ? "," : "", kind, k, a, b );
+      if ( sscanf( tok, "%2[ARM]%d[%63[^<]<-%63[^]]]", kind, &k, a, b ) == 4 ) {
+         ia = indice( s, a ); ib = indice( s, b );
+         if ( k < 1 || ia < 0 || ib < 0 || ia == ib ) continue;
+         if ( e ) {
+            int lo = !strcmp( kind, "AR" ) ? ech_ar_desde( mo, ia, ib ) : 1;
+            if ( strcmp( kind, "AR" ) && strcmp( kind, "MA" ) ) continue;
+            if ( k < lo || k > mo->indices[ia] ) continue;
+         } else {
+            top = !strcmp( kind, "AR" ) ? mo->p : !strcmp( kind, "MA" ) ? mo->q : 0;
+            if ( k > top || !mo->enlace[ia][ib] ) continue;
+         }
+         w = snprintf( out + usado, n - usado, "%s%s%d[%s<-%s]", usado ? "," : "", kind, k, a, b );
+      } else if ( sscanf( tok, "%5[a-z]_%63[^[][B^%d%1[]]", kind, a, &k, cola ) == 4 &&
+                  ( !strcmp( kind, "phi" ) || !strcmp( kind, "theta" ) ) ) {
+         /* lo propio: solo en la V y en la forma echelon */
+         ia = indice( s, a );
+         if ( mo->ruta == SIS_RUTA_U || ia < 0 || k < 1 ) continue;
+         top = e ? mo->indices[ia] : !strcmp( kind, "phi" ) ? mo->p : mo->q;
+         if ( k > top ) continue;
+         w = snprintf( out + usado, n - usado, "%s%s_%s[B^%d]", usado ? "," : "", kind, a, k );
+      } else
+         continue;
       if ( w < 0 || (size_t) w >= n - usado ) break;
       usado += (size_t) w;
       cuantos++;

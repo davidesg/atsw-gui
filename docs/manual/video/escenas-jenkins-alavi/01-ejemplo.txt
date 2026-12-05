@@ -1,0 +1,21 @@
+#! atsw_gui
+# SIM 1: Jenkins y Alavi. Las ratas almizcleras y los visones, desde
+# Ayuda -> Ejemplos. La ruta U: los univariantes primero.
+ventana ATSW
+tamano 1100 700
+rotulo Las pieles de rata almizclera y de visón que compró la Compañía de la Bahía de Hudson, de 1850 a 1911.
+rotulo El visón come ratas almizcleras: cabe esperar que cada población afecte a la otra. Es el ejemplo de Jenkins y Alavi.
+barra Ayuda
+submenu Ejemplos
+rotulo Lo abrimos desde Ayuda, Ejemplos.
+menu Ratas almizcleras y visones (SIM)
+espera 1500
+rotulo La ruta U, la de Jenkins y Alavi: primero cada serie, con su modelo univariante. Ya están hechos en art.
+fila MUSKRAT
+rotulo La rata almizclera, un ARIMA(6,1,1) en logaritmos. || La rata almizclera, un ARIMA seis uno uno en logaritmos.
+fila MINK
+rotulo El visón, un AR(4) en logaritmos, con media. || El visón, un AR cuatro en logaritmos, con media.
+fila C1
+rotulo El caso C1 junta las dos series. Cada una conserva su modelo; el sistema añade lo que pasa entre ellas. || El caso C uno junta las dos series. Cada una conserva su modelo; el sistema añade lo que pasa entre ellas.
+rotulo -
+salir

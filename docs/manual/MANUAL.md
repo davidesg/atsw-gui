@@ -1204,15 +1204,16 @@ evaluación:
 ![La evaluación](img/sim-evaluacion.png)
 
 Se estima con 48 años y se prevé desde cada origen siguiente, comparando con
-lo que pasó. Lo mismo con los univariantes. **El sistema pierde en todas las
-casillas**, y en el visón por un 30–40 %. El modelo que dentro de la muestra
-mejora claramente a las series solas no prevé mejor fuera de ella. Jenkins y
-Alavi no pudieron hacer esta prueba.
+lo que pasó. Lo mismo con los univariantes. **El sistema gana en tres
+casillas y pierde en otras tres**, siempre por poco: el cociente de los RMSE
+va de 0.95 a 1.13. El modelo que dentro de la muestra mejora claramente a las
+series solas no prevé mejor fuera de ella. Jenkins y Alavi no pudieron hacer
+esta prueba.
 
 Las dos últimas columnas dicen si esas diferencias pesan: el contraste de
 **Diebold-Mariano**, con la corrección de Harvey, Leybourne y Newbold para
-muestras cortas. Es positivo cuando el sistema prevé mejor. Aquí todos son
-negativos y ninguno es significativo (p entre 0.17 y 0.94): con 12 a 14
+muestras cortas. Es positivo cuando el sistema prevé mejor. Aquí hay de los
+dos signos y ninguno es significativo (p entre 0.54 y 0.97): con 12 a 14
 orígenes, el sistema no prevé mejor, pero tampoco se puede decir que prevea
 peor.
 

@@ -34,8 +34,9 @@
       <p class="antetitulo">A Time Series Workshop</p>
       <h1>El taller de series temporales de la escuela Box-Jenkins-Treadway</h1>
       <p class="entrada">
-        Modelos ARIMA univariantes, anómalos e intervención, y funciones de
-        transferencia, con estimación por máxima verosimilitud exacta. Cada
+        Modelos ARIMA univariantes, anómalos e intervención, funciones de
+        transferencia y sistemas VARMA y VEC, con estimación por máxima
+        verosimilitud exacta, previsión y evaluación fuera de muestra. Cada
         modelo guarda de dónde viene y por qué se eligió.
       </p>
       <div class="acciones">
@@ -56,9 +57,10 @@
     <article>
       <h3>El taller</h3>
       <p>La ventana principal. Proyectos, datos y muestras; las series, sus
-        modelos y el elegido de cada una; los casos de transferencia. Sus
-        menús siguen el trabajo, por clase de modelo (US, MT), y lo que se
-        mira se apunta en el cuaderno del proyecto.</p>
+        modelos y el elegido de cada una; los casos de transferencia y los
+        sistemas. Sus menús siguen el trabajo, por clase de modelo (US, MT,
+        SIM), y lo que se mira se apunta en el cuaderno del proyecto. Trae
+        ejemplos hechos, en Ayuda → Ejemplos.</p>
     </article>
     <article>
       <h3>fue y art</h3>
@@ -71,6 +73,27 @@
       <p>Funciones de transferencia y redes de transferencias: correlaciones
         cruzadas, la forma de cada enlace, estimación, diagnosis, ganancia y
         respuesta al impulso, y previsión.</p>
+    </article>
+    <article>
+      <h3>SIM</h3>
+      <p>Sistemas: VARMA con drvarma y, con series cointegradas, el VEC en
+        niveles con drvec. Tres rutas —los univariantes primero (Jenkins y
+        Alavi), el vector primero (Tiao y Box) y la forma echelon—, el rango
+        de cointegración, «¿Es una red?», la simplificación y la respuesta
+        al impulso con bandas.</p>
+    </article>
+    <article>
+      <h3>Previsión y gráficos</h3>
+      <p>fuf prevé con los modelos de los tres escalones, con su tabla y su
+        gráfico, y la evaluación fuera de muestra compara cada modelo con sus
+        univariantes (Diebold-Mariano). fug dibuja los gráficos.</p>
+    </article>
+    <article>
+      <h3>atsw-cli y el asistente</h3>
+      <p>El mismo análisis sin ventanas, desde la línea de órdenes, y un
+        asistente de IA (Claude Code, Gemini CLI, Codex…) que trabaja en el
+        proyecto con los mismos motores. La madre lo ve en vivo y deja
+        escrito quién dio cada paso.</p>
     </article>
   </div>
 </section>
@@ -197,7 +220,7 @@
     <li class="tarjeta">
       <h4>La forma echelon <span class="dur">3 min</span></h4>
       <p>Cuatro series monetarias de EE. UU.: la producción, los precios, el
-        petróleo y el tipo de interés. Una VARMA completa tiene demasiados
+        petróleo y el tipo de interés. Un VARMA completo tiene demasiados
         parámetros; la búsqueda de los índices de Kronecker (Lütkepohl y
         Poskitt) dice cuáles hacen falta. La forma echelon que elige Schwarz,
         la que elige Hannan y Quinn, y la LR entre las dos, por máxima

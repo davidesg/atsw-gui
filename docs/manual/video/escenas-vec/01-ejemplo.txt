@@ -1,0 +1,20 @@
+#! atsw_gui
+# El VEC: la demanda de dinero en Dinamarca, de Johansen y Juselius, desde
+# Ayuda -> Ejemplos. Los cuatro univariantes hechos y el sistema por estimar.
+ventana ATSW
+tamano 1100 700
+rotulo La demanda de dinero en Dinamarca, trimestral, de 1974 a 1987. Es el ejemplo de Johansen y Juselius. || La demanda de dinero en Dinamarca, trimestral, de mil novecientos setenta y cuatro a mil novecientos ochenta y siete. Es el ejemplo de Johansen y Juselius.
+rotulo Cuatro series: el dinero real, la renta real y dos tipos de interés, el de los bonos y el de los depósitos.
+barra Ayuda
+submenu Ejemplos
+rotulo Lo abrimos desde Ayuda, Ejemplos.
+menu La demanda de dinero en Dinamarca (SIM · VEC)
+espera 1500
+fila LRM
+rotulo Las cuatro tienen una diferencia en su modelo univariante: cada una, por su cuenta, vaga sin volver a ningún sitio.
+rotulo La teoría dice que se mueven juntas: más dinero cuanto más renta, y menos cuanto más rinde tenerlo en otra cosa.
+rotulo Si la distancia entre ellas es estacionaria, están cointegradas. Un VARMA en diferencias pierde esa relación; el VEC la recoge. || Si la distancia entre ellas es estacionaria, están cointegradas. Un VARMA en diferencias pierde esa relación; el modelo de corrección del error la recoge.
+fila C1
+rotulo El caso C1 junta las cuatro series. Lo estima sim_gui, con el motor drvec. || El caso C uno junta las cuatro series. Lo estima sim gui, con el motor de ere vec.
+rotulo -
+salir

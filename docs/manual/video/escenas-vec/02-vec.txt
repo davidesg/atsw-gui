@@ -1,0 +1,92 @@
+#! sim_gui --proyecto @EJEMPLOS@/johansen_juselius/proyecto.yaml --caso C1
+# La puerta, el rango con su bootstrap, el VEC con r = 1 sobre LRM, la
+# diagnosis, Ver modelo, la debil exogeneidad, la prevision y la evaluacion.
+# El bootstrap tarda (unos 15 minutos aqui); acelera.py quita la espera.
+# limite 3600
+ventana sim_gui
+tamano 1100 760
+rotulo sim_gui, el programa de los sistemas. Primero, como siempre, la puerta.
+pestana 2 · Puerta
+boton Pasar la puerta
+rotulo El sistema diagonal, sin nada entre las series, tiene que reproducir los cuatro modelos univariantes.
+aguarda PUERTA SUPERADA | 120
+rotulo Pasa. Con dos o más series con una diferencia aparece una pestaña más: el rango.
+pestana R · Rango
+rotulo El rango es cuántas relaciones de equilibrio hay. Con cero, ninguna: un VARMA en diferencias. Con uno, una relación.
+combo 1 | 2 · la constante en la relación
+numero 3 | 199
+rotulo El caso 2, la constante dentro del equilibrio, como Johansen y Juselius. Y 199 réplicas de bootstrap. || El caso dos, la constante dentro del equilibrio, como Johansen y Juselius. Y ciento noventa y nueve réplicas de bootstrap.
+boton Contrastar el rango
+rotulo Con 55 trimestres, las tablas asintóticas no son de fiar: drvec simula el modelo de cada rango, lo vuelve a estimar y calibra la LR. || Con cincuenta y cinco trimestres, las tablas asintóticas no son de fiar: de ere vec simula el modelo de cada rango, lo vuelve a estimar y calibra la ele erre.
+rotulo El bootstrap tarda: de unos minutos en un ordenador moderno a un cuarto de hora en uno antiguo. En el vídeo se ha quitado la espera.
+aguarda La prueba propone r | 3000
+rotulo La primera comparación, cero frente a uno: LR 25.91, por debajo del 29.79 del bootstrap. No se rechaza r = 0. || La primera comparación, cero frente a uno: ele erre veinticinco coma nueve, por debajo del veintinueve coma ocho del bootstrap. No se rechaza que el rango sea cero.
+rotulo Con estos datos la cointegración no se puede afirmar. Johansen y Juselius encontraron una relación con la tabla asintótica.
+rotulo Aquí se sigue con su teoría, r = 1, sabiendo que la muestra no la confirma. Es una decisión del analista, y se escribe como tal. || Aquí se sigue con su teoría, un rango de uno, sabiendo que la muestra no la confirma. Es una decisión del analista, y se escribe como tal.
+pestana 4 · Modelo
+casilla VEC (drvec) | 1
+espera 800
+# p y q van en una rejilla, que da sus hijos AL REVES: q es el 1.º y p el 2.º
+numero 1 | 0
+numero 2 | 2
+numero 3 | 1
+combo 1 | 2 · la constante en la relación
+rotulo El VEC: p igual a 2 en niveles, que es un retardo en las diferencias; una relación, y el caso 2. || El modelo de corrección del error: pe igual a dos en niveles, que es un retardo en las diferencias; una relación, y el caso dos.
+casilla LRM | 1
+casilla IDE | 0
+rotulo La relación se normaliza sobre el dinero, LRM: se lee como la demanda de dinero en función de lo demás. || La relación se normaliza sobre el dinero, ele erre eme: se lee como la demanda de dinero en función de lo demás.
+rotulo La normalización no es un detalle: la verosimilitud exacta cambia con ella. Dos VEC solo se comparan con la misma. || La normalización no es un detalle: la verosimilitud exacta cambia con ella. Dos modelos de corrección del error solo se comparan con la misma.
+rotulo -
+pestana 5 · Estimación
+boton Estimar
+rotulo drvec arranca desde varios puntos y se queda con el mejor. || de ere vec arranca desde varios puntos y se queda con el mejor.
+aguarda convergió ( | 600
+rotulo Todos llegan al mismo óptimo: logL −324.35, con 33 parámetros. || Todos llegan al mismo óptimo: un logaritmo de la verosimilitud de menos trescientos veinticuatro coma treinta y cinco, con treinta y tres parámetros.
+pestana 6 · Diagnosis
+espera 1500
+rotulo La relación de equilibrio: LRM = 1.12 LRY − 5.16 IBO + 4.26 IDE. || La relación de equilibrio: el dinero es uno coma doce por la renta, menos cinco coma dieciséis por el tipo de los bonos, más cuatro coma veintiséis por el de los depósitos.
+rotulo La elasticidad a la renta, cerca de 1. Los dos tipos, con signos opuestos y tamaños parecidos: cuenta el diferencial entre ellos. || La elasticidad a la renta, cerca de uno. Los dos tipos, con signos opuestos y tamaños parecidos: cuenta el diferencial entre ellos.
+rotulo Y el ajuste: el dinero corrige un 17 % de la distancia al equilibrio cada trimestre, con t −2.27. Las demás no reaccionan. || Y el ajuste: el dinero corrige un diecisiete por ciento de la distancia al equilibrio cada trimestre, con te de menos dos coma veintisiete. Las demás no reaccionan.
+rotulo Ver modelo: la ecuación de cada serie, como la escribe fue.
+boton Ver modelo
+ventana .pdf
+tamano 1000 760
+rotulo La del dinero: sus residuos arriba; debajo, su ruido con la corrección del error, α por la distancia al equilibrio del trimestre anterior. || La del dinero: sus residuos arriba; debajo, su ruido con la corrección del error, alfa por la distancia al equilibrio del trimestre anterior.
+espera 3000
+cierra
+rotulo -
+ventana sim_gui
+pestana Estructura
+rotulo En un VEC, la pregunta de estructura es la débil exogeneidad: si una serie empuja el equilibrio sin ajustarse a él.
+boton Débil exogeneidad
+rotulo drvec estima el VEC con el α de cada serie a cero, una cada vez, y lo contrasta con el libre. || de ere vec estima el modelo con el alfa de cada serie a cero, una cada vez, y lo contrasta con el libre.
+aguarda Débilmente exógenas al 5 | 1200
+rotulo Los dos tipos de interés son débilmente exógenos: no se ajustan al equilibrio del dinero. El dinero y la renta, sí; la renta, por poco.
+rotulo -
+pestana 7 · Previsión
+rotulo Prever un año, y evaluar: se estima con las 40 primeras observaciones y se prevé desde cada origen. || Prever un año, y evaluar: se estima con las cuarenta primeras observaciones y se prevé desde cada origen.
+numero 1 | 4
+casilla Evaluar fuera de muestra | 1
+numero 2 | 40
+boton Calcular
+rotulo Lo mismo con los cuatro univariantes, en las mismas ventanas. La espera también se ha quitado.
+aguarda Previsión del VEC | 1200
+rotulo La previsión de cada serie, en su nivel: drvec deshace la diferencia y la relación de equilibrio. || La previsión de cada serie, en su nivel: de ere vec deshace la diferencia y la relación de equilibrio.
+boton Gráfico de LRM
+ventana prev_
+tamano 700 900
+rotulo El gráfico de fue, el del dinero: su variación anual con sus bandas, y debajo los últimos errores a un periodo.
+espera 2500
+cierra
+rotulo -
+ventana sim_gui
+pestana Evaluación
+aguarda el VEC prevé mejor en | 600
+rotulo El VEC prevé mejor el dinero y la renta, por poco; peor los tipos de interés. Diebold-Mariano no da ninguna diferencia significativa. || El modelo de corrección del error prevé mejor el dinero y la renta, por poco; peor los tipos de interés. Diebold-Mariano no da ninguna diferencia significativa.
+rotulo Encaja con lo anterior: los tipos son débilmente exógenos, la relación no les dice nada de su futuro, y el VEC les añade parámetros. || Encaja con lo anterior: los tipos son débilmente exógenos, la relación no les dice nada de su futuro, y el modelo les añade parámetros.
+pestana Respuesta al impulso
+rotulo La respuesta al impulso, en niveles: en un sistema cointegrado no se apaga. Converge al efecto permanente del choque.
+espera 1500
+rotulo El VEC cuenta el equilibrio entre las series; los univariantes siguen siendo la vara de medir al prever. || El modelo de corrección del error cuenta el equilibrio entre las series; los univariantes siguen siendo la vara de medir al prever.
+rotulo -
+salir

@@ -4,6 +4,8 @@
 #   bash docs/manual/video/video.sh            el caso del manual (IPC y WTI)
 #   bash docs/manual/video/video.sh es-core    el univariante con intervenciones
 #   bash docs/manual/video/video.sh sim        el sistema de Jenkins y Alavi, con la madre
+#   bash docs/manual/video/video.sh vec        el VEC de Johansen y Juselius (el bootstrap
+#                                              del rango tarda; acelera.py quita la espera)
 #   bash docs/manual/video/video.sh asistente  el asistente, desde la madre
 #                                              (instala el asistente: necesita la red)
 #
@@ -58,7 +60,7 @@ if [ -n "${VOZ_AZURE:-}" ] || [ -n "${VOZ_MODELO:-}" ]; then
     export VOZ_DIR
 fi
 ESCENAS=$ESC VIDEO_DIR=$D/trozos PASO_MS=${PASO_MS:-450} FOTOS=$FOTOS_VIDEO \
-    LIMITE=${LIMITE:-900} bash "$R/docs/manual/capturas/capturas.sh"
+    LIMITE_DEF=900 bash "$R/docs/manual/capturas/capturas.sh"
 
 : > "$D/lista.txt"
 for t in "$D"/trozos/*.mp4; do

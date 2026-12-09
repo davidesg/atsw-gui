@@ -1452,10 +1452,10 @@ estimar.
 
 Diebold-Mariano lo matiza. Lo que el VEC gana en el dinero y la renta no es
 significativo. Lo que pierde en los tipos a un trimestre se queda al borde
-(p = 0.06 y 0.07). La única diferencia significativa es la de IDE a cuatro
-trimestres (p = 0.005), y con un cociente de solo 1.06: con 12 orígenes y
-cuatro pasos, la varianza del contraste se estima con muy pocos datos, así
-que conviene leerla con cuidado.
+(p = 0.06 y 0.07). **Ninguna diferencia es significativa.** El contraste
+solo se hace a uno y dos trimestres: las previsiones a h pasos desde orígenes
+seguidos se solapan, y con 12 orígenes no hay al menos 5 independientes
+(12/h) a tres y cuatro trimestres. Allí la tabla da el cociente y nada más.
 
 ![La respuesta al impulso del VEC](img/vec-irf.png)
 

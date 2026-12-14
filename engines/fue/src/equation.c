@@ -172,7 +172,18 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 {
    char   kind[MAXSTR];
    int    i, j;
+   int    nomega = 0, iomega = 0, idelta = 0;
    double omega0;
+
+   /* THE ORDER OF dev IS THAT OF THE PARAMETER VECTOR (fue.c, [5.1], [5.2]):
+    * the omegas of every variable first, and the deltas of every variable
+    * after them. The equation is written variable by variable, so the two
+    * are counted apart: reading dev in the order of writing gave a delta the
+    * standard error of the next variable's omega, and that omega the
+    * delta's (BUG-0004).                                                    */
+   for ( i = 1; i <= Tm.NdetVar; i++ )
+       for ( j = 0; j <= Tm.Nomega[i]; j++ )
+           if ( Tm.Imega[i][j] == 1 ) nomega++;
 
    add_text( eq, EQ_DETER, eq->name );          /* ln X_t =                  */
    add_op( eq, EQ_DETER, '=' );
@@ -198,8 +209,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
            if ( j > 0 )                 /* relative to the sign of the term  */
               sign = ( (omega0 > 0) == (Tm.Omega[i][j] > 0) ) ? '-' : '+';
            add_coef( eq, EQ_DETER, CS_OMEGA, sign, v, estimated,
-                     estimated ? dev[*npar + 1] / Ts.refactor : 0.0 );
-           if ( estimated ) (*npar)++;
+                     estimated ? dev[*npar + iomega + 1] / Ts.refactor : 0.0 );
+           if ( estimated ) iomega++;
            if ( j > 0 ) add_b( eq, EQ_DETER, j, 0 );
            }
        if ( Tm.Nomega[i] > 0 ) add_close( eq, EQ_DETER, ')' );
@@ -215,8 +226,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 
               add_coef( eq, EQ_DETER, CS_DELTA, ( Tm.Delta[i][j] > 0 ) ? '-' : '+',
                         Tm.Delta[i][j], estimated,
-                        estimated ? dev[*npar + 1] : 0.0 );
-              if ( estimated ) (*npar)++;
+                        estimated ? dev[*npar + nomega + idelta + 1] : 0.0 );
+              if ( estimated ) idelta++;
               add_b( eq, EQ_DETER, j, 0 );
               }
           add_close( eq, EQ_DETER, ')' );
@@ -224,6 +235,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 
        deterministic_variable( eq, inputv, kind );
        }
+
+   *npar += nomega + idelta;
 
    add_op( eq, EQ_DETER, '+' );
    add_text( eq, EQ_DETER, "N" );               /* + N_t                     */
@@ -235,15 +248,26 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 /*****************************************************************************/
 
 /* (1 - phi B - phi B^2 ...) for each factor; lag is 1 for the regular
- * factors and the frequency of the series for the annual ones.             */
+ * factors and the frequency of the series for the annual ones. skip_null: a
+ * factor whose coefficients are all fixed at zero is the number 1 (it is how
+ * a model with no AR part is written in the .inp) and is not written.      */
 static void build_factors( Equation *eq, EqPart part, const double *dev, int *npar,
                            int nfactors, const int *order, real **coef, int **flag,
-                           int lag )
+                           int lag, int skip_null )
 {
-   int i, j;
+   int i, j, written = 0;
 
    for ( i = 1; i <= nfactors; i++ )
        {
+       if ( skip_null )
+          {
+          int null = 1;
+
+          for ( j = 1; j <= order[i]; j++ )
+              if ( flag[i][j] == 1 || coef[i][j] != 0.0 ) null = 0;
+          if ( null ) continue;
+          }
+       written = 1;
        add_open( eq, part, '(', 0 );
        add_text( eq, part, "1" );
        for ( j = 1; j <= order[i]; j++ )
@@ -257,7 +281,7 @@ static void build_factors( Equation *eq, EqPart part, const double *dev, int *np
            }
        add_close( eq, part, ')' );
        }
-   eq->used[part] = 1;
+   if ( written ) eq->used[part] = 1;
 }
 
 /* [11.7], [11.9]: underset{f = k}{(1 - phi B - phi B^2)}, the factors whose
@@ -319,17 +343,19 @@ void eq_build( Equation *eq, FILE *inputv, const double *dev, const char *name )
          build_deterministic( eq, inputv, dev, &npar );
       }
 
-   /* fue 1.13.1 only wrote the regular AR factors when the first phi of the
-    * first factor was estimated; the parameters of the others then keep
-    * their place in dev, so this is kept as it was.                         */
-   if ( Tm.NumAr1 > 0 && Tm.Ia1[1][1] == 1 )
-      build_factors( eq, EQ_ARR, dev, &npar, Tm.NumAr1, Tm.p1, Tm.Ar1, Tm.Ia1, 1 );
+   /* Every regular AR factor is written, fixed or estimated, save the one
+    * that is the number 1. fue 1.13.1 wrote them only when the first phi of
+    * the first factor was estimated: with it fixed the equation had no
+    * regular AR part, and the standard errors that follow were read from
+    * the wrong place (BUG-0005).                                            */
+   if ( Tm.NumAr1 > 0 )
+      build_factors( eq, EQ_ARR, dev, &npar, Tm.NumAr1, Tm.p1, Tm.Ar1, Tm.Ia1, 1, 1 );
    if ( Tm.NumAr2 > 0 )
-      build_factors( eq, EQ_ARA, dev, &npar, Tm.NumAr2, Tm.p2, Tm.Ar2, Tm.Ia2, Ts.freq );
+      build_factors( eq, EQ_ARA, dev, &npar, Tm.NumAr2, Tm.p2, Tm.Ar2, Tm.Ia2, Ts.freq, 0 );
    if ( Tm.NumMa1 > 0 )
-      build_factors( eq, EQ_MAR, dev, &npar, Tm.NumMa1, Tm.q1, Tm.Ma1, Tm.Im1, 1 );
+      build_factors( eq, EQ_MAR, dev, &npar, Tm.NumMa1, Tm.q1, Tm.Ma1, Tm.Im1, 1, 0 );
    if ( Tm.NumMa2 > 0 )
-      build_factors( eq, EQ_MAA, dev, &npar, Tm.NumMa2, Tm.q2, Tm.Ma2, Tm.Im2, Ts.freq );
+      build_factors( eq, EQ_MAA, dev, &npar, Tm.NumMa2, Tm.q2, Tm.Ma2, Tm.Im2, Ts.freq, 0 );
    if ( Tm.NumAr1f > 0 )
       build_fixed_factors( eq, EQ_ARF, dev, &npar, Tm.NumAr1f, Tm.pfre1, Tm.Ar1f, Tm.Ia1f );
    if ( Tm.NumMa1f > 0 )

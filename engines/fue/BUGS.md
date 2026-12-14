@@ -149,3 +149,85 @@ ningún `.pre` de los que hay cambia un byte— y `%.10g` si no. En `fue.c` y en
 
 `bugs/BUG-0003-repro/repro.py` (con `NIV_factor.inp`, sintética). Sale con 1
 mientras el `.pre` no devuelva el factor del `.inp`.
+
+## BUG-0004 — la ecuación da a un δ el error típico del ω de la variable siguiente (ARREGLADO)
+
+La ecuación del modelo (el `.tex` y la página en PDF, y con ella «Ver modelo»)
+escribe bajo cada coeficiente su error típico. En la parte determinista los
+leía de `dev` en el orden en que escribe la ecuación, variable a variable: los
+ω y los δ de la primera, los ω de la segunda... Pero el vector de parámetros
+lleva primero los ω de **todas** las variables y después los δ de todas
+(`fue.c`, [5.1] y [5.2]), que es el orden del `.out`. Con un δ estimado en una
+variable y un ω estimado en otra posterior, los errores típicos salen cruzados.
+
+```
+                          .out       ecuación (antes)
+ω de la variable 1     0.008405        0.008
+δ de la variable 1     0.117169        0.00     <- el del ω de la variable 2
+ω de la variable 2     0.004785        0.117    <- el del δ de la variable 1
+```
+
+Los valores de los coeficientes no cambian, el `.out` y el `.pre` son
+correctos, y los parámetros del ARMA y de la media no se ven afectados (la
+cuenta total es la misma al acabar la parte determinista). Viene de fue 1.13.1,
+cuyo `.tex` se reproduce byte a byte: ninguna de las 65 ejecuciones de la
+línea base tiene un δ seguido de otra variable con ω estimado, y por eso no
+se vio.
+
+### Por qué importa
+
+La página es la hoja del modelo en un caso escrito: un error típico cruzado
+cambia el valor t que el lector calcula de un denominador o de la intervención
+que le sigue.
+
+### Arreglo (2026-12-14)
+
+`build_deterministic` (`src/equation.c`) cuenta los ω y los δ por separado: el
+error típico del ω k-ésimo es `dev[k]` y el del δ k-ésimo, `dev[nω + k]`. El
+`.tex` de las ejecuciones que había no cambia un byte; la batería gana
+`DELTA_dos`. La página de drtran_gui (`gui/drtran/src/pagina.c`) no lee `dev`
+por posición sino cada coeficiente por su nombre, y no lo tenía.
+
+### Reproducción
+
+`bugs/BUG-0004-repro/repro.py` (con `DELTA_dos.inp`, sintética). Sale con 1
+mientras algún error típico de la ecuación no sea el del `.out`.
+
+## BUG-0005 — con el primer φ del primer factor AR regular fijo, la ecuación no escribe la parte AR regular (ABIERTO)
+
+`eq_build` (`src/equation.c`) sólo construye los factores AR regulares si
+`Tm.Ia1[1][1] == 1`: es lo que hacía fue 1.13.1 en su fichero LaTeX, y se
+conservó para que el `.tex` de la línea base no cambiara. Con ese coeficiente
+fijo pasan dos cosas en el `.tex` y en la página:
+
+1. la ecuación no tiene parte AR regular, aunque el modelo tenga factores AR
+   regulares, fijos o estimados;
+2. los parámetros estimados de esos factores no avanzan la cuenta de `dev`, y
+   lo que se escribe después (AR anual, MA, la media) lleva el error típico de
+   otro parámetro.
+
+```
+factores AR regulares en el .out: 2 (fijo 0.500000, estimado 0.277814)
+parte AR regular en la ecuacion: NO
+error tipico de la media: .out 0.186946   ecuacion 0.07   (es el del AR estimado: 0.067844)
+```
+
+Los valores de los coeficientes y el `.out` son correctos. En la batería lo
+tiene `RIPC.3.1` (un AR(1) fijo en 0.944 y un AR(2) estimado): su `.tex` de
+referencia, el de fue 1.13.1, da la media como 0.89 (0.00).
+
+### Por qué importa
+
+Un factor AR fijo es lo que deja el contraste de una raíz unitaria o una
+raíz impuesta; la página de ese modelo enseña otro modelo.
+
+### Arreglo
+
+Sin hacer. Escribir siempre los factores AR regulares cambia el `.tex` de
+referencia de `RIPC.3.1`, que es de la línea base de fue 1.13.1: es una
+decisión. El porte (`fue.equation`) hace lo mismo que el C mientras tanto.
+
+### Reproducción
+
+`bugs/BUG-0005-repro/repro.py` (con `AR_fijo.inp`, sintética). Sale con 1
+mientras falte la parte AR o el error típico de la media no sea el suyo.

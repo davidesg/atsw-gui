@@ -172,7 +172,18 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 {
    char   kind[MAXSTR];
    int    i, j;
+   int    nomega = 0, iomega = 0, idelta = 0;
    double omega0;
+
+   /* THE ORDER OF dev IS THAT OF THE PARAMETER VECTOR (fue.c, [5.1], [5.2]):
+    * the omegas of every variable first, and the deltas of every variable
+    * after them. The equation is written variable by variable, so the two
+    * are counted apart: reading dev in the order of writing gave a delta the
+    * standard error of the next variable's omega, and that omega the
+    * delta's (BUG-0004).                                                    */
+   for ( i = 1; i <= Tm.NdetVar; i++ )
+       for ( j = 0; j <= Tm.Nomega[i]; j++ )
+           if ( Tm.Imega[i][j] == 1 ) nomega++;
 
    add_text( eq, EQ_DETER, eq->name );          /* ln X_t =                  */
    add_op( eq, EQ_DETER, '=' );
@@ -198,8 +209,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
            if ( j > 0 )                 /* relative to the sign of the term  */
               sign = ( (omega0 > 0) == (Tm.Omega[i][j] > 0) ) ? '-' : '+';
            add_coef( eq, EQ_DETER, CS_OMEGA, sign, v, estimated,
-                     estimated ? dev[*npar + 1] / Ts.refactor : 0.0 );
-           if ( estimated ) (*npar)++;
+                     estimated ? dev[*npar + iomega + 1] / Ts.refactor : 0.0 );
+           if ( estimated ) iomega++;
            if ( j > 0 ) add_b( eq, EQ_DETER, j, 0 );
            }
        if ( Tm.Nomega[i] > 0 ) add_close( eq, EQ_DETER, ')' );
@@ -215,8 +226,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 
               add_coef( eq, EQ_DETER, CS_DELTA, ( Tm.Delta[i][j] > 0 ) ? '-' : '+',
                         Tm.Delta[i][j], estimated,
-                        estimated ? dev[*npar + 1] : 0.0 );
-              if ( estimated ) (*npar)++;
+                        estimated ? dev[*npar + nomega + idelta + 1] : 0.0 );
+              if ( estimated ) idelta++;
               add_b( eq, EQ_DETER, j, 0 );
               }
           add_close( eq, EQ_DETER, ')' );
@@ -224,6 +235,8 @@ static void build_deterministic( Equation *eq, FILE *inputv, const double *dev, 
 
        deterministic_variable( eq, inputv, kind );
        }
+
+   *npar += nomega + idelta;
 
    add_op( eq, EQ_DETER, '+' );
    add_text( eq, EQ_DETER, "N" );               /* + N_t                     */

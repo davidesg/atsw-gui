@@ -193,7 +193,7 @@ por posición sino cada coeficiente por su nombre, y no lo tenía.
 `bugs/BUG-0004-repro/repro.py` (con `DELTA_dos.inp`, sintética). Sale con 1
 mientras algún error típico de la ecuación no sea el del `.out`.
 
-## BUG-0005 — con el primer φ del primer factor AR regular fijo, la ecuación no escribe la parte AR regular (ABIERTO)
+## BUG-0005 — con el primer φ del primer factor AR regular fijo, la ecuación no escribía la parte AR regular (ARREGLADO)
 
 `eq_build` (`src/equation.c`) sólo construye los factores AR regulares si
 `Tm.Ia1[1][1] == 1`: es lo que hacía fue 1.13.1 en su fichero LaTeX, y se
@@ -221,11 +221,16 @@ referencia, el de fue 1.13.1, da la media como 0.89 (0.00).
 Un factor AR fijo es lo que deja el contraste de una raíz unitaria o una
 raíz impuesta; la página de ese modelo enseña otro modelo.
 
-### Arreglo
+### Arreglo (2026-12-14)
 
-Sin hacer. Escribir siempre los factores AR regulares cambia el `.tex` de
-referencia de `RIPC.3.1`, que es de la línea base de fue 1.13.1: es una
-decisión. El porte (`fue.equation`) hace lo mismo que el C mientras tanto.
+`eq_build` escribe todos los factores AR regulares, fijos o estimados, salvo
+el que tiene todos sus coeficientes fijos en cero: ese factor es el número 1
+(es como el `.inp` escribe un modelo sin parte AR) y no se escribe, como
+antes. Cambia el `.tex` de tres ejecuciones de la línea base de fue 1.13.1,
+y es lo que se quería: `R.2_2` y `R.1_4` ganan su factor fijo
+`(1 - 0.94 B)`, y `RIPC.3.1` gana sus dos factores y la media pasa de
+0.89 (0.00) a 0.89 (0.02), que es la del `.out`. El porte (`fue.equation`)
+hace lo mismo.
 
 ### Reproducción
 

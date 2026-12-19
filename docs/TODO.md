@@ -680,6 +680,20 @@ Pedido del analista (18-oct-2026), hecho después del diseño de la madre.
     el instalador; `packaging/macos/atsw.icns`, en ATSW.app. Los genera
     `packaging/icono/hacer.py`.
 
+## PENDIENTE: revisar atsw-gui contra atsw 2.2.0 (Python)
+
+Publicado el 19-dic-2026 (`pip install atsw`), con cambios importantes. La
+próxima versión de atsw-gui espera a esta revisión (decisión del analista,
+19-dic-2026). El detalle de cada paquete está en su CHANGELOG. El resumen, en
+el de art-python, sección «atsw 2.2.0».
+
+| | qué | notas |
+|---|---|---|
+| | **janus entra en la suite** | `janus-tseries` 0.2.0: previsión y seguimiento. Lee los ficheros de los motores y no prevé. `atsw-mcp` lo registra con art, mtram y sima. El asistente de atsw-gui debería ofrecerlo |
+| | las versiones de los motores | fue 0.1.23, pyfug 2.1.1, art-tseries 0.2.7, drtran 0.2.8, drvarma 0.4.0, drvec 0.1.3, sima-tseries 0.2.5. Hay que comprobar que lo que atsw-gui lanza o compara (MCP, ejemplos, goldens) sigue casando con ellas |
+| | ruedas abi3 de fue y drvarma | una rueda por plataforma para todo CPython ≥ 3.10. Si el empaquetado de atsw-gui copia o elige ruedas, revisarlo |
+| | sima: `estimate` devuelve una lista | el informe y sus figuras, no un texto. El preflight de atsw tuvo que adaptarse (art-python `e841dee`). Lo mismo para quien lea su salida desde atsw-gui |
+
 ## PENDIENTE: la presentación pública — el canal de YouTube
 
 Pedido del analista (25-oct-2026): ATSW tiene su propio canal, y los vídeos

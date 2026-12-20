@@ -27,10 +27,10 @@ Con la regla de oro, en este orden:
       `lib/fcomp/datos/*.csv`), `gui/drtran` y `gui/atsw-cli` leen el CSV;
       `examples/passthrough/forecast_compare.py` y
       `docs/FORECAST_DIAGNOSIS.md` / `forecast_diagnosis.tex`;
-- [ ] el porte, drtran-python (`evaluate.py`), re-homologado byte a byte en
+- [x] el porte (drtran-python #20), drtran-python (`evaluate.py`), re-homologado byte a byte en
       el CSV, y mtram (su `evaluate`, `TOOLS.md`, README, CHANGELOG): está en
       su `TODO.md`, PRIORIDAD;
-- [ ] janus (`evaluation.py`): quitar la salvedad de que drtran escribe al
+- [x] janus (#7, `evaluation.py`): quitar la salvedad de que drtran escribe al
       revés (sigue recalculando el error).
 
 MAE, RMSE y MAPE no se mueven; sólo cambia el signo de una columna.

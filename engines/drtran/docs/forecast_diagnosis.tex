@@ -85,8 +85,10 @@ points).
 
 Define the $h$-step forecast error of model $M\in\{A,B\}$ from origin $e$:
 \[
-\varepsilon^{M}_{e,h} \;=\; \hat y^{M}_{e+h\mid e}(\hat\theta_E) \;-\; y_{e+h}.
+\varepsilon^{M}_{e,h} \;=\; y_{e+h} \;-\; \hat y^{M}_{e+h\mid e}(\hat\theta_E).
 \]
+It is observed minus forecast, the convention of \texttt{fuf} and of the rest of the
+school (a positive error: the series came out above its forecast).
 This is the \emph{error panel} $\{\varepsilon^M_{e,h}\}$, indexed by origin $e$ and
 horizon $h$ --- exactly the CSV that \texttt{drtran -C} writes
 (\texttt{origin,horizon,actual,forecast,error}).

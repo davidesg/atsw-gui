@@ -1438,7 +1438,8 @@ static void recursive_eval(real *x, int L, FILE *out)
 
         for (l = 1; l <= L; l++) {
             real act = Ts[1].data[e + l];      /* el dato NO truncado */
-            real err = LVL[1][l] - act;
+            /* el convenio de fuf y de la escuela: observado − previsión */
+            real err = act - LVL[1][l];
             sae[l]  += fabs(err);
             sse[l]  += err * err;
             sape[l] += (fabs(act) > 1e-12) ? fabs(err / act) : 0.0;
@@ -2462,7 +2463,7 @@ static void usage(const char *prog)
 "           variances the model reports are THEORETICAL. This is the only way to\n"
 "           decide EMPIRICALLY whether one model forecasts better than another --\n"
 "           run it on two specifications and compare.\n"
-"  -C FILE  write the per-origin errors to FILE (CSV).\n"
+"  -C FILE  write the per-origin errors to FILE (CSV; error = actual - forecast).\n"
 "\n"
 "AGGREGATES  (accounting identities)\n"
 "  -a FILE  linear combinations of the series, reported with the forecast:\n"

@@ -8,6 +8,33 @@ de Box–Jenkins.
 
 Revisado 2026-07-12. Ver `BRIDGE_DESIGN.md` para el diseño y la evidencia.
 
+## PRIORIDAD — El signo del error de la evaluación, el de fuf (2026-12-20)
+
+`recursive_eval` escribe en el CSV de `-C` `error` = previsión − observado
+(`real err = LVL[1][l] - act`). El resto de la escuela usa observado −
+previsión: el ERR de forsil, de fuf y de predice (el residuo `a`), drvarma
+(`escalera.c`, `e = act_v - fc`) y drvec (`drvec.c`, `e = act - lev`). El de
+drtran no tiene origen en la escuela: nació nuevo el 14-jul-2026
+(`cd825f03`, «Prevision recursiva fuera de muestra (-R)»), y el porte lo
+copió; TASTE no escribe error. Decisión del analista: tiene que ser
+compatible con la suite y con los otros programas de la escuela.
+
+Con la regla de oro, en este orden:
+
+- [ ] el C: `err = act - LVL[1][l]` en `recursive_eval`; la batería (la
+      sección del `-C`, `test_battery.sh`) fija el signo y no sólo la
+      cabecera; `make check` entero: `lib/fcomp` (y sus datos
+      `lib/fcomp/datos/*.csv`), `gui/drtran` y `gui/atsw-cli` leen el CSV;
+      `examples/passthrough/forecast_compare.py` y
+      `docs/FORECAST_DIAGNOSIS.md` / `forecast_diagnosis.tex`;
+- [ ] el porte, drtran-python (`evaluate.py`), re-homologado byte a byte en
+      el CSV, y mtram (su `evaluate`, `TOOLS.md`, README, CHANGELOG): está en
+      su `TODO.md`, PRIORIDAD;
+- [ ] janus (`evaluation.py`): quitar la salvedad de que drtran escribe al
+      revés (sigue recalculando el error).
+
+MAE, RMSE y MAPE no se mueven; sólo cambia el signo de una columna.
+
 ## Estado (2026-08-02)
 
 El C está **funcionalmente terminado y homologado**: 296 PASS / 0 FAIL, todas

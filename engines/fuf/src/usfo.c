@@ -276,7 +276,9 @@ s2 = 0.0;
 /* [7]: Compute sequence of psi-weights for the d4-level series (psi3):      */
 /*****************************************************************************/
 
-   for ( l = 0; l <= (f-1); l++ )
+   /* BUG-0004: psi1 y psi3 van de 0 a L; con L < f el bucle llegaba hasta f-1
+      y escribia fuera (Segmentation fault con datos mensuales y L <= 10). */
+   for ( l = 0; l <= (f-1) && l <= L; l++ )
        for ( i = 1; i <= m; i++ )
            for ( j = 1; j <= m; j++ ) psi3[l][i][j] = psi1[l][i][j];
 
@@ -341,7 +343,8 @@ int i, j;
    for ( j = 2; j <= L; j++ )
        for ( i = 1; i <= m; i++ ) f2[i][j] = f1[i][j] - f1[i][j-1];
 
-   for ( j = 1; j <= freq; j++ )
+   /* BUG-0004: f1 y f3 van de 1 a L; con L < freq se leia y escribia fuera. */
+   for ( j = 1; j <= freq && j <= L; j++ )
        for ( i = 1; i <= m; i++ )
            f3[i][j] = f1[i][j] - data[nobs-freq+j];
 

@@ -1,5 +1,40 @@
 # Fallos conocidos — fuf
 
+## BUG-0004 — con un horizonte menor que la frecuencia fuf revienta (ARREGLADO)
+
+**Encontrado:** 2026-12-20, al repasar el hallazgo 5 de la prueba de uso de
+atsw (art-python, `docs/ESTUDIO-prueba-de-uso.md`): `fue -f 6` sobre el `.pre`
+de un paseo aleatorio mensual, y fuf sobre lo que escribe.
+**Arreglado:** 2026-12-20. `repro.py` sale con 0.
+
+### Síntoma
+
+Con datos mensuales y un horizonte L de 1 a 10, fuf termina en «Segmentation
+fault» y no escribe el `.out`. Con L = 11 sale con 0, pero leyendo memoria
+ajena. El porte (fue-python, `forecast.py`, que acota el bucle a
+`min(freq, L + 1)`) no tiene el defecto.
+
+### Causa
+
+Dos bucles de `src/usfo.c` recorren un año entero en vectores dimensionados
+hasta L: en `forecast` ([7]), los pesos ψ de la serie d4 para
+`l = 0 … f−1` (`psi1`, `psi3`: de 0 a L); en `point_forecast`, la previsión
+de la serie d4 para `j = 1 … freq` (`f1`, `f3`: de 1 a L). Valgrind lo deja en
+`usfo.c:281` y `usfo.c:348`.
+
+### Arreglo
+
+Los dos bucles se acotan también por L. Con L ≥ freq no cambia nada: los 15
+casos de la batería salen idénticos byte a byte. Con L < freq, la tabla de
+previsión es la del porte (comparada con L = 6).
+
+### Reproducción
+
+`bugs/BUG-0004-repro/repro.py`: `fue -f L` sobre el IPC de
+`docs/ejemplos/politica_monetaria` con L = 1 … 11, y fuf sobre lo que escribe.
+Salía con 1 mientras fuf no terminara bien en todos. La batería lleva el caso
+`IPC_m01_L6` (L = 6).
+
 ## BUG-0001 — con λ = 1 la tabla de previsión sale ×100, salvo el nivel (ARREGLADO)
 
 **Encontrado:** 2026-10-17, al planear el gestor de previsiones

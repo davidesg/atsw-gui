@@ -21,7 +21,7 @@ compatible con la suite y con los otros programas de la escuela.
 
 Con la regla de oro, en este orden:
 
-- [ ] el C: `err = act - LVL[1][l]` en `recursive_eval`; la batería (la
+- [x] el C (20-dic-2026): `err = act - LVL[1][l]` en `recursive_eval`; la batería (la
       sección del `-C`, `test_battery.sh`) fija el signo y no sólo la
       cabecera; `make check` entero: `lib/fcomp` (y sus datos
       `lib/fcomp/datos/*.csv`), `gui/drtran` y `gui/atsw-cli` leen el CSV;

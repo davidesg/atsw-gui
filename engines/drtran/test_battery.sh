@@ -1885,6 +1885,11 @@ $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -b 0 -r 0 -s 1 -R 200 -f 6 \
 [ -s "$TMPDIR/rec.csv" ] && head -1 "$TMPDIR/rec.csv" | grep -q "origin,horizon,actual,forecast,error" \
     && pass "escribe los errores por origen en CSV (-C)" \
     || fail "no escribe el CSV de errores"
+# el SIGNO, el de fuf y el resto de la escuela: error = observado − previsión
+awk -F, 'NR > 1 { n++; d = $5 - ($3 - $4); if (d < 0) d = -d; if (d > 2e-6) bad++ }
+         END { exit (n > 0 && bad == 0) ? 0 : 1 }' "$TMPDIR/rec.csv" \
+    && pass "el error del CSV es observado − previsión, como en fuf" \
+    || fail "el error del CSV no es observado − previsión"
 
 # --- -R sin horizonte debe rechazarse ---
 $DRTRAN "$WORK/ES_CPI_m10.pre" "$WORK/WTI_ar1.pre" -0 -R 168 -o "$TMPDIR/rr.txt" \

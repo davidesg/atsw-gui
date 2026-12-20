@@ -79,7 +79,8 @@ drtran Y.pre X.pre -b 0 -r 0 -s 1 -estwin E -f H -C B.csv
 ```
 
 `-estwin E` estima en `1..E` (params fijos) y rueda el origen `E..n−H`; `-f H` fija el
-horizonte; `-C file` vuelca el CSV `origin,horizon,actual,forecast,error`. drtran ya
+horizonte; `-C file` vuelca el CSV `origin,horizon,actual,forecast,error`. El `error` es observado − previsión, el
+convenio de fuf y del resto de la escuela (desde el 20-dic-2026; antes, al revés). drtran ya
 imprime además la tabla `RMSE/MAE/MAPE` por horizonte de **cada** modelo.
 
 **Paso 2 — comparar los dos (ratio + Diebold–Mariano)**, post-proceso:

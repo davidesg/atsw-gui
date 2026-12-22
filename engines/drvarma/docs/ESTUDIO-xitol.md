@@ -93,3 +93,78 @@ statsmodels VARMAX. Con el visto bueno de David (22-dic-2026) se corrige el valo
 - XITOL es una opción de eficiencia y no una condición de precisión. Mauricio la presenta como evaluación aproximada que ahorra cálculo, y su fue, el motor original, usa por defecto la exacta.
 - Que drvarma y drvec trunquen por defecto es el error de código de la §1 (la condición `met == 2` invertida desde la primera versión), no una decisión: el diseño, como en fue, hace de la exacta el valor por defecto. La exacta es la que da sentido a la suite.
 - Pasar a −1e-3 cambiaría las cifras publicadas en ≤ 1e-5 en logL y en ≲ 1e-3 ee en los casos bien identificados. En los de cresta, el optimizador puede acabar en otro punto. Ese cambio debería decidirse con la batería completa y no aquí.
+
+## 5. Inventario: qué evalúa cada motor por defecto (22-dic-2026)
+
+La suite estima por máxima verosimilitud EXACTA; es lo que le da sentido
+(David). Revisado en el C y en los portes:
+
+| Motor | C | Porte Python | Estado |
+|---|---|---|---|
+| fue | `eml` por defecto, `xitol = (met == 1) ? -1e-3 : 1e-3` (`fue.c:1182`); `aml` es la aproximada | `Model(eml=True)` por defecto; `_xitol(eml)` (`cast_us.py:61`) | exacta; bien |
+| art | usa `fue.Model` sin tocar `eml` | — | exacta; bien |
+| drtran | siempre `xitol = -1e-3` (`drtran.c:1336, 1755, 3345`); no tiene `-m` | todas las funciones con `xitol=-1e-3` por defecto (`cast.py`, `embed.py`, `forecast.py`, `netid.py`, `irf.py`) | exacta; bien |
+| fuf | no estima  | — | no aplica |
+| drvarma | `-m 1` truncaba: `(met == 2) ? -1e-3 : 1e-3` (`drvarma.c`, `escalera.c`) | `method == 2` → −1e-3 (`ladder.py:974`, `estimate_py.py:285`, `stderr.py:132`) | **invertida** |
+| drvec | 18 líneas `(met == 2) ? …`, más `uv.xitol = 1e-3` fijo al evaluar un `.pre` univariante (`drvec.c:3730`) | `XITOL = 1e-3` fijo (`loglik.py:22`); `-m 2` «not ported» (`cli.py:442`) | **invertida**; el porte solo sabe la aproximada |
+| sima | llama a `Ladder` sin `method` (`parallel.py`) | — | hereda el defecto de drvarma |
+| GUI SIM | casilla «Exacta sin truncar (-m 2)», ayuda «Por omisión, exacta con xi truncado» (`gui/sim/src/modelo.c:591`) | — | texto invertido |
+
+Las puertas diagonales (drvarma `ladder.py:1558`, `escalera.c:3581`; drvec
+`gate_contract`) ya evalúan sin truncar desde septiembre: no cambian.
+
+## 6. Qué mueve el cambio (medido en el C de drvarma)
+
+- Con el binario corregido, `-m 2` reproduce byte a byte las referencias
+  antiguas salvo la línea del número de método: el cambio solo intercambia
+  los dos métodos.
+- Batería de drvarma: la escalera y `outvarma` pasan enteras. En el banco
+  `.inp` se mueven tres casos, los tres con el optimizador parado en la
+  frontera de invertibilidad del MA. En el punto final las dos
+  verosimilitudes coinciden con la de Shea a menos de 1e-10 (con las raíces
+  en 1.00005 nunca se trunca); lo que cambia es el CAMINO, que sí truncaba:
+
+  | Caso | logL, camino aproximado (antes) | logL, camino exacto (ahora) |
+  |---|---|---|
+  | c2 VARMA(2,1) | 66.896 | 66.207 |
+  | c3 VARMA(1,1) | −871.324 | −871.017 |
+  | c7 VARMA(1,1), dos pasos | 134.230 | 134.204 |
+
+  Ninguno de los dos caminos es fiable en la frontera: es el problema del
+  optimizador en el muro del MA, no de la verosimilitud, y queda para su
+  propio estudio (§8).
+
+## 7. Plan (regla de oro: estudio → C + batería → hermanos C → porte → GUI)
+
+1. **C de drvarma** (`drvarma.c`, `escalera.c`, `lib/lik/lik.c`): la línea
+   como en fue, ayuda y comentarios al diseño original; las pruebas de elf
+   contra Shea sin `-m`, para que fijen que el defecto es exacto; las tres
+   referencias del banco regeneradas a propósito, con CHANGELOG. *Hecho en la
+   rama `xitol-exacta`.*
+2. **C de drvec**: las 18 líneas, la cabecera del `.out` («Exact …» /
+   «Approximate …, xi truncated at 1e-3 (-m 2)»), `drvec.c:3730` evaluando
+   como `eml`, y sus goldens (`tests/data/golden`) regenerados solo donde se
+   muevan, con la tabla de qué se mueve. Lectores `lib/outvec`: aceptar las
+   dos cabeceras (los `.out` antiguos siguen existiendo).
+3. **`make check` entero** (GUIs, atsw-cli, mcp) y PR del C; fusión con CI
+   verde en las tres plataformas.
+4. **Porte drvarma-python**: `ladder.py`, `estimate_py.py`, `stderr.py`,
+   `cli.py` (ayuda); rehomologar contra el C nuevo (`HOMOLOGATION.md`,
+   `homologation.json`, `test_homologation_c*`). Versión nueva.
+5. **Porte drvec-python**: el defecto pasa a exacto (`XITOL` negativo) y
+   `-m 2` se porta como la aproximada (hoy se rechaza); rehomologar contra los
+   goldens nuevos.
+6. **sima**: nada en el código (hereda); regenerar las cachés de los ejemplos
+   (llevan la versión del motor en su clave) y revisar los textos que digan
+   «truncated». Su batería entera.
+7. **GUI SIM**: la casilla pasa a «Aproximada (-m 2): xi truncado en 1e-3»,
+   ayuda «Por omisión, la exacta»; manual si lo menciona.
+8. **atsw-validate**: las filas de `varma_real`/`varma_simulated` con dos
+   valores (XITOL 1e-10 y el reportado) vuelven a ser una sola, `equal` a
+   1e-6; `recorded.json` regrabado.
+9. **Aparte, su propio estudio**: el optimizador en la frontera de
+   invertibilidad del MA (c2, c7, WTI–IPC), donde el óptimo depende del camino.
+10. Release según `PUBLISHING.md`, con nota en el CHANGELOG de cada paquete:
+    «el valor por defecto vuelve a ser la verosimilitud exacta; las cifras
+    publicadas con versiones anteriores eran la aproximada con ξ truncado en
+    1e-3».

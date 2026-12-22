@@ -103,7 +103,7 @@ La suite estima por máxima verosimilitud EXACTA; es lo que le da sentido
 |---|---|---|---|
 | fue | `eml` por defecto, `xitol = (met == 1) ? -1e-3 : 1e-3` (`fue.c:1182`); `aml` es la aproximada | `Model(eml=True)` por defecto; `_xitol(eml)` (`cast_us.py:61`) | exacta; bien |
 | art | usa `fue.Model` sin tocar `eml` | — | exacta; bien |
-| drtran | siempre `xitol = -1e-3` (`drtran.c:1336, 1755, 3345`); no tiene `-m` | todas las funciones con `xitol=-1e-3` por defecto (`cast.py`, `embed.py`, `forecast.py`, `netid.py`, `irf.py`) | exacta; bien |
+| drtran | compila el motor de drvarma (su `src/elfvarma.c` es el de drvarma salvo la cabecera; `drvmlest.c`, `qnewtopt.c`, y `lib/lik` compartido) y le pasa siempre `xitol = -1e-3` (`drtran.c:1336, 1755, 3345`); no tiene `-m` | todas las funciones con `xitol=-1e-3` por defecto (`cast.py`, `embed.py`, `forecast.py`, `netid.py`, `irf.py`) | exacta; bien |
 | drtran-python, sobre drvarma | — | usa de drvarma solo primitivas (`_engine.elf_c`, `marma_c`, `estimate_py._elf_f1f2`, `_qnewt`, `_as311._chol_lower`) y les pasa siempre `xitol=-1e-3` (`estimate.py`, `netid.py`, `forecast.py`, `cast.py`, `embed.py`, `irf.py`, `evaluate.py`); nunca el `method` de drvarma | exacta; no le afecta |
 | fuf | no estima  | — | no aplica |
 | drvarma | `-m 1` truncaba: `(met == 2) ? -1e-3 : 1e-3` (`drvarma.c`, `escalera.c`) | `method == 2` → −1e-3 (`ladder.py:974`, `estimate_py.py:285`, `stderr.py:132`) | **invertida** |

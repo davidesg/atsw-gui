@@ -1349,7 +1349,7 @@ typedef struct {
     struct Tvarma vm;          /* vivo tras fit_run hasta fit_free */
 } Fit;
 
-static real xitol_met = 1.0e-3;
+static real xitol_met = -1.0e-3;   /* -m 1, exact: set from -m in main */
 
 /* La verosimilitud exacta en el punto actual, sin optimizar: la misma cuenta
    que est() hace al final.                                                  */
@@ -3244,7 +3244,7 @@ int escalera_main(int argc, char *argv[])
         printf("ERROR: -O needs a horizon: give -forecast H\n");
         return 1;
     }
-    xitol_met = (met_esc == 2) ? -1.0e-3 : 1.0e-3;
+    xitol_met = (met_esc == 1) ? -1.0e-3 : 1.0e-3;   /* 1 exact, 2 approximate */
 
     if (outname[0] == '\0') {
         for (i = 1; i <= n_ser; i++) {

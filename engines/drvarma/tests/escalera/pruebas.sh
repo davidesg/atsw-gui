@@ -298,8 +298,9 @@ grep -q "^cov\[1,1\] .*(normalised)" "$T2/IPC.out" \
 rm -r "$T2"
 
 # 10c. Shea (AS 242) against elf (AS 311): two independent exact likelihoods.
-#      With -m 2 (no xi truncation) they must agree to rounding at every point
-#      the optimizer visits; measured 1e-9..1e-13 (lib.c, -lik both).
+#      With the default, -m 1, the exact likelihood (no xi truncation), they
+#      must agree to rounding at every point the optimizer visits; measured
+#      1e-9..1e-13 (lib.c, -lik both). No -m given: this checks the default.
 shea_ok() {   # file: the "Shea check" line must show both maxima below 1e-8
     python3 - "$1" <<'PY'
 import re, sys
@@ -308,15 +309,15 @@ m = re.search(r"Shea check.*?(\d+) points; max \|dlogL\| = ([0-9.e+-]+), at the 
 sys.exit(0 if m and int(m.group(1)) > 0 and float(m.group(2)) < 1e-8 and float(m.group(3)) < 1e-8 else 1)
 PY
 }
-"$BIN" "$ES" "$FR" 1 0 -diagcov -m 2 -lik both -o "$TMP/shl" > /dev/null 2>&1
+"$BIN" "$ES" "$FR" 1 0 -diagcov -lik both -o "$TMP/shl" > /dev/null 2>&1
 shea_ok "$TMP/shl.out" \
-    && bien "ladder: elf and Shea give the same likelihood at every point (-m 2)" \
-    || falla "ladder: elf and Shea disagree (-lik both -m 2)"
+    && bien "ladder: by default elf is exact, Shea's likelihood at every point" \
+    || falla "ladder: by default elf and Shea disagree (-lik both)"
 T3=$(mktemp -d); cp data/PSW.inp "$T3/"
-( cd "$T3" && "$BIN" PSW 1 1 -m 2 -lik both > /dev/null 2>&1 )
+( cd "$T3" && "$BIN" PSW 1 1 -lik both > /dev/null 2>&1 )
 shea_ok "$T3/PSW.out" \
-    && bien ".inp path, VARMA(1,1): elf and Shea agree at every point (-m 2)" \
-    || falla ".inp path, VARMA(1,1): elf and Shea disagree (-lik both -m 2)"
+    && bien ".inp path, VARMA(1,1): by default elf is exact, as Shea" \
+    || falla ".inp path, VARMA(1,1): by default elf and Shea disagree (-lik both)"
 ( cd "$T3" && "$BIN" PSW 1 1 -lik nope > bad.log 2>&1 )
 [ $? -ne 0 ] && bien "-lik with an unknown value is an error" \
     || falla "-lik with an unknown value is accepted"
@@ -564,12 +565,15 @@ sys.exit(0 if abs(u - v) > 0.5 else 1)" "$(ll "$TMP/fu.out")" "$(ll "$TMP/fv.out
     && grep -q "IPI .*AR(3) MA(0) .*AR 12  MA 0" "$TMP/fv.out" \
     && bien "ruta V con factor de fila: con cruzados no es la U (el AR(1)_12 va en toda la fila)" \
     || falla "ruta V con factor de fila: logL U $(ll "$TMP/fu.out"), V $(ll "$TMP/fv.out")"
+# 2026-12-22: estos logL de referencia (rutas V y forma echelon) se movieron
+# con el defecto exacto (-m 1, xi sin truncar; antes truncaba), entre 1e-5 y
+# 1.2e-4: el sesgo del truncamiento. El porte se rehomologa con ellos.
 # el VARMA(1,1) del IPI y el WTI: el mismo numero que la forma echelon del
 # porte con indices iguales, Ladder(echelon=(1,1), own=\"free\") (13
-# parametros, logL -924.846133, sin cruzados -929.168188)
+# parametros, logL -924.846120, sin cruzados -929.168188)
 "$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 1 -route v -o "$TMP/v11" > /dev/null 2>&1
 cerca "ruta V, VARMA(1,1) con factor de fila: el logL del porte (echelon (1,1))" \
-    -924.846133 "$(ll "$TMP/v11.out")" 1e-5
+    -924.846120 "$(ll "$TMP/v11.out")" 1e-5
 cerca "ruta V, VARMA(1,1): la V sin cruzados, la del porte" \
     -929.168188 "$(diag "$TMP/v11.out")" 1e-5
 [ "$(np "$TMP/v11.out")" = 13 ] \
@@ -637,7 +641,7 @@ set -- $(lrf "$TMP/ft3.out")
     || falla "-factortest con -forecast: '$(lrf "$TMP/ftf.out")' frente a '$(lrf "$TMP/ft1.out")'"
 "$BIN" "$MON/IPI_m07.pre" "$MON/WTI_m03.pre" 1 1 -route v -factortest -o "$TMP/ft11" > /dev/null 2>&1
 set -- $(lrf "$TMP/ft11.out")
-[ "${2:-}" = 2 ] && grep -q "with the row factor      logL    -924.846133    13 parameters" "$TMP/ft11.out" \
+[ "${2:-}" = 2 ] && grep -q "with the row factor      logL    -924.846120    13 parameters" "$TMP/ft11.out" \
     && python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) >= 0 else 1)" "${1:-nan}" \
     && bien "-factortest, VARMA(1,1): parte del optimo del porte, 2 g.l., LR >= 0" \
     || falla "-factortest, VARMA(1,1): $(lrf "$TMP/ft11.out")"
@@ -653,9 +657,9 @@ grep -q "there is no" "$TMP/ftn.out" && grep -q "row factor to test" "$TMP/ftn.o
 EI=$MON/IPC_m07.pre; EW=$MON/WTI_m03.pre
 ech() { "$BIN" "$EI" "$EW" 0 0 -echelon "$1" -o "$TMP/e$2" > "$TMP/e$2.log" 2>&1; }
 ech 1,0 10; ech 1,1 11; ech 2,1 21; ech 1,2 12
-cerca "echelon (1,0), IPC y WTI: el logL del porte" -638.329701 "$(ll "$TMP/e10.out")" 1e-5
+cerca "echelon (1,0), IPC y WTI: el logL del porte" -638.329716 "$(ll "$TMP/e10.out")" 1e-5
 cerca "echelon (1,1): el logL del porte"            -630.843671 "$(ll "$TMP/e11.out")" 1e-5
-cerca "echelon (2,1): el logL del porte"            -629.155884 "$(ll "$TMP/e21.out")" 1e-5
+cerca "echelon (2,1): el logL del porte"            -629.155798 "$(ll "$TMP/e21.out")" 1e-5
 cerca "echelon (1,2): el logL del porte"            -628.703020 "$(ll "$TMP/e12.out")" 1e-5
 [ "$(np "$TMP/e10.out")" = 8 ] && [ "$(np "$TMP/e11.out")" = 12 ] && [ "$(np "$TMP/e21.out")" = 16 ] \
     && [ "$(np "$TMP/e12.out")" = 15 ] \
@@ -672,7 +676,7 @@ cerca "echelon (1,1) es -route v 1 1" "$(ll "$TMP/ev11.out")" "$(ll "$TMP/e11.ou
 # tres series, con el factor de fila del IPI: (0,1,1)
 "$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -echelon 0,1,1 -o "$TMP/e011" > /dev/null 2>&1
 cerca "echelon (0,1,1), IPI, IPC y WTI, con factor de fila: el logL del porte" \
-    -835.732462 "$(ll "$TMP/e011.out")" 1e-5
+    -835.732477 "$(ll "$TMP/e011.out")" 1e-5
 [ "$(np "$TMP/e011.out")" = 19 ] && grep -q "^Model            : echelon form, Kronecker indices 0,1,1" "$TMP/e011.out" \
     && bien "echelon (0,1,1): 19 parametros, y la cabecera dice los indices" \
     || falla "echelon (0,1,1): $(np "$TMP/e011.out") parametros"
@@ -790,15 +794,15 @@ eche() { "$BIN" "$EI" "$EW" 0 0 -echelon "$1" -start echelon -o "$TMP/k$2" > "$T
 eche 1,0 10; eche 1,1 11; eche 2,1 21
 [ "$(ini "$TMP/k10.out")" = echelon ] && [ "$(ini "$TMP/k11.out")" = echelon ] \
     && bien "-start echelon: el arranque se usa y lo dice" || falla "-start echelon: '$(ini "$TMP/k10.out")'"
-cerca "-start echelon, (1,0): el optimo del porte" -638.329701 "$(ll "$TMP/k10.out")" 1e-5
+cerca "-start echelon, (1,0): el optimo del porte" -638.329716 "$(ll "$TMP/k10.out")" 1e-5
 cerca "-start echelon, (1,1): el optimo del porte" -630.843671 "$(ll "$TMP/k11.out")" 1e-5
 [ "$(ini "$TMP/k21.out")" = "echelon (AR x 0.388^k, MA x 0.459^k: inside the unit circle)" ] \
     && bien "-start echelon, (2,1): las raices se recogen dentro con las lambdas del porte (0.388, 0.459)" \
     || falla "-start echelon, (2,1): '$(ini "$TMP/k21.out")'"
 "$BIN" ../../lib/outvarma/datos/MUSKRAT_m03.pre ../../lib/outvarma/datos/MINK_m02.pre 0 0 -echelon 2,1 -start echelon -o "$TMP/km" > /dev/null 2>&1
-cerca "-start echelon, almizclero y vison (2,1): el logL del porte" -557.637479 "$(ll "$TMP/km.out")" 1e-5
+cerca "-start echelon, almizclero y vison (2,1): el logL del porte" -557.637600 "$(ll "$TMP/km.out")" 1e-5
 "$BIN" "$MON/IPI_m07.pre" "$EI" "$EW" 0 0 -echelon 0,1,1 -start echelon -o "$TMP/kt" > /dev/null 2>&1
-cerca "-start echelon, (0,1,1) con factor de fila: el logL del porte" -835.732462 "$(ll "$TMP/kt.out")" 1e-5
+cerca "-start echelon, (0,1,1) con factor de fila: el logL del porte" -835.732477 "$(ll "$TMP/kt.out")" 1e-5
 "$BIN" "$EI" "$EW" 1 1 -route v -start echelon -o "$TMP/kx" > "$TMP/kx.log" 2>&1
 [ $? -ne 0 ] && grep -q "give -echelon" "$TMP/kx.log" \
     && bien "-start echelon sin -echelon es un error" || falla "-start echelon sin -echelon pasa"
@@ -858,7 +862,7 @@ cerca "-zero sobre lo propio en la forma echelon (2,1): el logL del porte" -630.
 # con el contraste del factor de fila: el cero propio sigue a cero en la
 # alternativa (2 g.l.; el porte lo suelta y da 3: es un defecto suyo)
 "$BIN" "$MON/IPI_m07.pre" "$EW" 0 0 -echelon 1,1 -zero "theta_IPI[B^1]" -factortest -o "$TMP/z3" > /dev/null 2>&1
-cerca "-zero theta_IPI[B^1], echelon (1,1): el logL del porte" -925.559100 "$(ll "$TMP/z3.out")" 1e-5
+cerca "-zero theta_IPI[B^1], echelon (1,1): el logL del porte" -925.559137 "$(ll "$TMP/z3.out")" 1e-5
 set -- $(lrf "$TMP/z3.out")
 [ "${2:-}" = 2 ] && bien "-factortest con un cero propio: 2 grados de libertad, el cero no se suelta" \
     || falla "-factortest con un cero propio: g.l. ${2:-?}"

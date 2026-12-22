@@ -66,7 +66,7 @@ drvarma file p q [options]
 | `-diagar` | restrict the AR coefficient matrices to diagonal |
 | `-diagma` | restrict the MA coefficient matrices to diagonal |
 | `-diagcov` | restrict the innovation covariance to diagonal |
-| `-m 1` / `-m 2` | exact maximum likelihood: ξ truncated at 1e-3 (default) or untruncated |
+| `-m 1` / `-m 2` | exact maximum likelihood (default) / approximate, ξ truncated at 1e-3 (until 2026-12-22 the two numbers were swapped: `-m 1` truncated) |
 | `-twostep` | Hannan–Rissanen two-step start (only meaningful with q>0) |
 | `-deseason auto` | remove harmonic seasonality from series that test seasonal (default mode) |
 | `-deseason force` | remove harmonic seasonality from all series |
@@ -152,7 +152,7 @@ diagonal of the system; `p`/`q` add the dynamics between series. Options:
 | `-diagcov` | diagonal innovation covariance (default full) |
 | `-redet` | re-estimate all the deterministic terms (default: fixed); it is `-det all` |
 | `-fixarma` | keep the univariate ARMA factors fixed |
-| `-m 1\|2` | exact likelihood, ξ truncated at 1e-3 / untruncated |
+| `-m 1\|2` | exact likelihood (default) / approximate, ξ truncated at 1e-3 |
 | `-lik elf\|shea\|both` | the likelihood: AS 311 (default), Shea's AS 242, or elf checked against Shea |
 | `-hessian fd\|bfgs` | standard errors from fdhess (default) or the BFGS Hessian |
 | `-links "A<-B,..."` | the cross dynamics only on these pairs |

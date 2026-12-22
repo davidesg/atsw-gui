@@ -104,6 +104,7 @@ La suite estima por máxima verosimilitud EXACTA; es lo que le da sentido
 | fue | `eml` por defecto, `xitol = (met == 1) ? -1e-3 : 1e-3` (`fue.c:1182`); `aml` es la aproximada | `Model(eml=True)` por defecto; `_xitol(eml)` (`cast_us.py:61`) | exacta; bien |
 | art | usa `fue.Model` sin tocar `eml` | — | exacta; bien |
 | drtran | siempre `xitol = -1e-3` (`drtran.c:1336, 1755, 3345`); no tiene `-m` | todas las funciones con `xitol=-1e-3` por defecto (`cast.py`, `embed.py`, `forecast.py`, `netid.py`, `irf.py`) | exacta; bien |
+| drtran-python, sobre drvarma | — | usa de drvarma solo primitivas (`_engine.elf_c`, `marma_c`, `estimate_py._elf_f1f2`, `_qnewt`, `_as311._chol_lower`) y les pasa siempre `xitol=-1e-3` (`estimate.py`, `netid.py`, `forecast.py`, `cast.py`, `embed.py`, `irf.py`, `evaluate.py`); nunca el `method` de drvarma | exacta; no le afecta |
 | fuf | no estima  | — | no aplica |
 | drvarma | `-m 1` truncaba: `(met == 2) ? -1e-3 : 1e-3` (`drvarma.c`, `escalera.c`) | `method == 2` → −1e-3 (`ladder.py:974`, `estimate_py.py:285`, `stderr.py:132`) | **invertida** |
 | drvec | 18 líneas `(met == 2) ? …`, más `uv.xitol = 1e-3` fijo al evaluar un `.pre` univariante (`drvec.c:3730`) | `XITOL = 1e-3` fijo (`loglik.py:22`); `-m 2` «not ported» (`cli.py:442`) | **invertida**; el porte solo sabe la aproximada |
@@ -151,6 +152,8 @@ Las puertas diagonales (drvarma `ladder.py:1558`, `escalera.c:3581`; drvec
 4. **Porte drvarma-python**: `ladder.py`, `estimate_py.py`, `stderr.py`,
    `cli.py` (ayuda); rehomologar contra el C nuevo (`HOMOLOGATION.md`,
    `homologation.json`, `test_homologation_c*`). Versión nueva.
+   La corrección no toca las primitivas que usa drtran-python (`elfvarma.c`, `_elf_f1f2`); aun así,
+   **su batería entera (homologación incluida) corre contra el drvarma nuevo** antes de publicar.
 5. **Porte drvec-python**: el defecto pasa a exacto (`XITOL` negativo) y
    `-m 2` se porta como la aproximada (hoy se rechaza); rehomologar contra los
    goldens nuevos.

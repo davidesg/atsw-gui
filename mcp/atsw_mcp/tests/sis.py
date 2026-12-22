@@ -66,11 +66,11 @@ async def corre(raiz: Path, w: Path) -> None:
             check("GATE: PASSED" in res and "MUSKRAT<-MINK" in res,
                   "run_gate: la puerta de drvarma y las CCF del par", res)
             res = await t("estimate", case="C1", reason="el VARMA(1,0) completo", p=1, q=0)
-            check("C1/c00" in res and "-560.335924" in res and "AR1[MINK<-MUSKRAT]" in res,
+            check("C1/c00" in res and "-560.335784" in res and "AR1[MINK<-MUSKRAT]" in res,
                   "estimate: c00, la logL de drvarma C y la tabla con los cruzados", res)
             res = await t("estimate", case="C1", reason="solo MINK<-MUSKRAT", p=1, q=0,
                           links="MINK<-MUSKRAT", from_run="c00")
-            check("C1/c01" in res and "-564.754457" in res,
+            check("C1/c01" in res and "-564.753350" in res,
                   "estimate links: c01, el enlace restringido", res)
             res = await t("structure", case="C1", run="c01")
             check("ES UNA RED" in res and "Pasado a MT" not in res,

@@ -498,7 +498,8 @@ mira "caso-estima --evaluar sin --prever: estado 1, y lo dice" \
 # los casos de SIM (motor drvarma): la puerta y el VARMA, con lib/sistema --la
 # orden de sim_gui-- y lib/outvarma. Sobre una copia de jenkins_alavi, cuyo C1
 # es de SIM. Los numeros son los de drvarma sobre esos .pre: la puerta suma
-# -579.345662, y el VARMA(1,0) completo da -560.335924, LR = 38.0211 con 3 g.l.
+# -579.345662, y el VARMA(1,0) completo da -560.335784, LR = 38.0198 con 3 g.l.
+# (desde el 22-dic-2026, con la exacta por defecto; antes -560.335924 y 38.0211)
 DRV="$R/engines/drvarma/bin/drvarma$EXE"
 PS="$WORK/proy_sis"; cp -R "$R/docs/ejemplos/jenkins_alavi" "$PS"; YS="$PS/proyecto.yaml"; rm -f "$PS/costes.csv"
 mira "caso-estima de SIM sin la puerta: antes, la puerta (estado 1)" \
@@ -515,15 +516,15 @@ if [ -x "$DRV" ]; then
          '[ -f "$PS/_casos/C1/work/C1_puerta.out" ] && ! grep -q "C1/puerta:" "$YS" &&
           grep -q ",atsw-cli,asistente,C1/puerta,puerta,drvarma" "$PS/costes.csv"'
     J=$("$CLI" --json caso-estima "$YS" C1 --p 1 --q 0 --razon "el VARMA(1,0)")
-    mira "caso-estima de SIM: c00, el VARMA(1,0), logL -560.335924 y LR 38.0211 (3 g.l.)" \
-         '[ "$(printf "%s\n" "$J" | campo "d[\"corrida\"] == \"c00\" and abs(d[\"logl\"] + 560.335924) < 1e-5 and abs(d[\"lr\"] - 38.0211) < 1e-3 and d[\"lr_df\"] == 3")" = True ]'
+    mira "caso-estima de SIM: c00, el VARMA(1,0), logL -560.335784 y LR 38.0198 (3 g.l.)" \
+         '[ "$(printf "%s\n" "$J" | campo "d[\"corrida\"] == \"c00\" and abs(d[\"logl\"] + 560.335784) < 1e-5 and abs(d[\"lr\"] - 38.0198) < 1e-3 and d[\"lr_df\"] == 3")" = True ]'
     mira "caso-estima de SIM: la tabla de drvarma, con los cruzados por su nombre" \
          'printf "%s\n" "$J" | campo "d[\"tabla\"]" | grep -q "AR1\[MINK<-MUSKRAT\]"'
     J=$("$CLI" --json caso-estima "$YS" C1 --p 1 --q 0 --enlace "MINK<-MUSKRAT" --desde c00 --razon "un enlace")
     J2=$("$CLI" --json caso-estima "$YS" C1 --p 1 --q 0 --cero "AR1[MUSKRAT<-MINK]" --desde c00 --razon "un cero")
     mira "caso-estima de SIM: --enlace y --cero dan el mismo modelo (c01 y c02, hijas de c00)" \
-         '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"padre\"], round(d[\"logl\"], 5))")" = "('"'"'c01'"'"', '"'"'c00'"'"', -564.75446)" ] &&
-          [ "$(printf "%s\n" "$J2" | campo "(d[\"corrida\"], round(d[\"logl\"], 5))")" = "('"'"'c02'"'"', -564.75446)" ]'
+         '[ "$(printf "%s\n" "$J" | campo "(d[\"corrida\"], d[\"padre\"], round(d[\"logl\"], 5))")" = "('"'"'c01'"'"', '"'"'c00'"'"', -564.75335)" ] &&
+          [ "$(printf "%s\n" "$J2" | campo "(d[\"corrida\"], round(d[\"logl\"], 5))")" = "('"'"'c02'"'"', -564.75335)" ]'
     mira "caso-estima de SIM con un enlace mal escrito: estado 1, y dice cómo es" \
          '"$CLI" caso-estima "$YS" C1 --p 1 --q 0 --enlace "MINK-MUSKRAT" 2>&1 | grep -q "A<-B"'
     mira "caso-estima de SIM: el motor es el de C (drvarma 5), no el de Python" \

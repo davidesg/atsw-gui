@@ -103,7 +103,7 @@ drvec file p q r [-mean] [-case 1|2|3] [-diagar] [-diagma] [-diagcov] [-m 1|2]
 | `-mean` | Include mean in Ȳ_t |
 | `-case 1\|2\|3` | Deterministic specification (Remark 6) |
 | `-diagar` / `-diagma` / `-diagcov` | Diagonal restrictions |
-| `-m 1\|2` | Both **exact** ML (AS 311): 1 truncates the `ξ` sequence at 1e-3 (default), 2 does not. There is no conditional ML in drvec (BUG-47) |
+| `-m 1\|2` | AS 311: 1 (default) is the **exact** ML, 2 the approximate (the `ξ` sequence truncated at 1e-3) (until 2026-12-22 the two numbers were swapped: `-m 1` truncated). There is no conditional ML in drvec (BUG-47) |
 | `-differenced` | Legacy layout: cols 1..s already hold ∇Y₂ (see below) |
 | `-fixb2 [v]` | Hold B₂ fixed instead of estimating it (see below) |
 | `-lrtest` | Sequential LR test for the cointegration rank (not with `-differenced`) |

@@ -193,9 +193,11 @@ int global_include_mean = 0;
 int global_diag_ar = 0;
 int global_diag_ma = 0;
 int global_diag_cov = 0;
-int met = 1;          /* both EXACT ML (AS 311): 1 truncates the xi sequence at
-                         1e-3, 2 does not (xitol < 0).  BUG-47: this said
-                         "2 = approximate", and the report followed it.      */
+int met = 1;          /* AS 311: 1 = exact (default; xitol < 0, the xi
+                         sequence whole), 2 = approximate (xi truncated at
+                         1e-3), as fue's eml/aml.  The mapping was inverted
+                         from the first version and BUG-47 relabelled it;
+                         fixed 22-Dec-2026 (drvarma docs/ESTUDIO-xitol.md). */
 int global_case = 1;  /* deterministic case (Mauricio Remark 6) */
 static int case_given = 0;   /* -case was on the command line (BUG-45) */
 int global_lrtest = 0; /* if 1, perform sequential LR test for rank */
@@ -1961,7 +1963,7 @@ static int exact_hessian_se(int npar, real *x, real *dev, real **cov, int neff)
     int i, j, ifc = 0, ifault = 0;
 
     /* Allocate our own structure and fix the normalisation at the optimum. */
-    fdh_varma.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    fdh_varma.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     fdh_norm1 = fdh_norm2 = 1.0;
     vec_shootx(x, &fdh_varma, &ifault, 1, 0);
     if (ifault > 0) goto fail;
@@ -2536,7 +2538,7 @@ static int bootstrap_rank(int rr, real *x, int npar, int N, real *cv, real *pval
         par_blocks(&nmean, &nlam, &nmid, &ntail);
         for (j = 1; j <= rr; j++) dtr[j] = x[nmean - rr + j];
     }
-    vh.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    vh.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x, &vh, &ifr, 1, 0);
     {   /* fill sigma2/logelf by evaluating: vec_shootx does not set them */
         real pi1, pi2, pi3; int ife = 0;
@@ -2684,7 +2686,7 @@ static int bootstrap_ma(real *x0, int npar0, int N, real *cv, real *pval,
             B2[i][j] = global_fixb2 ? B2_fixed[i][j] : x0[idx++];
     }
     build_y2_levels();
-    vh.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    vh.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x0, &vh, &ifr, 1, 0);
     {
         real pi1, pi2, pi3; int ife = 0;
@@ -3727,7 +3729,7 @@ static int pre_univariate(struct Tusmodel *Tm, struct Tseries *Ts,
     q = pre_ma_order(Tm);
 
     uv.m = 1; uv.n = n; uv.p = p; uv.q = q;
-    uv.xitol = 1.0e-3;
+    uv.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;   /* as fue's eml */
     uv.mu    = vector(1, 1);
     uv.phi   = tensor(0, (p > 0 ? p : 1), 1, 1, 1, 1);
     uv.theta = tensor(0, (q > 0 ? q : 1), 1, 1, 1, 1);
@@ -4507,7 +4509,7 @@ static void vec_shootx(real *x, struct Tvarma *armax,
      *  this expression, and they set it AFTER this call, so they write the same
      *  value over the same value.  The golden set (tools/golden.sh) is what
      *  says so rather than this comment.                                     */
-    armax->xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    armax->xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
 
     /* [2] Allocate memory on first call ------------------------------------ */
     if (firstx) {
@@ -5116,7 +5118,7 @@ static int make_admissible(real *x, int npar)
      *  admissible -- the ladder main() always applied to -warma (BUG-35).  */
     lo = global_warma ? nmean + 1 : nmean + nlam + 1;
     hi = (prof_hold ? nmean + nlam : nmean + nlam + nmid - nsig);
-    vt.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    vt.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x, &vt, &ift, 1, 0);
     for (pass = 0; pass < 3 && res < 0; pass++) {
         real lamf = (pass == 0) ? 1.0 : (pass == 1 ? 0.5 : 0.25);
@@ -5185,7 +5187,7 @@ static int est_run(real *x, int npar, real *dev, real **cov,
     int saved_stdout = -1;
 
     *tc = 0; *iters = -1; if (text) *text = NULL;
-    v.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    v.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x, &v, &ifr, 1, 0);
     if (!quiet_mode && (tmp = tmpfile()) != NULL) {
         outputv = tmp;
@@ -5607,7 +5609,7 @@ static int fit_r0_ladder(real ***F0, real ***Th0, real **S0, real *ll0, int echo
             ok = 0;
             if (echo) fprintf(outputv, "  rung %d did not converge (ifault = %d)\n", st, ifr);
         } else {
-            v.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+            v.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
             vec_shootx(x, &v, &ifs, 1, 0);
             /*  At r = 0 Cbar = I and Hbar = 0, so Phi*_k = F_k, Theta*_k =
              *  Theta_k and Sigma* = Sigma term by term (vec_shootx [4]).     */
@@ -5807,7 +5809,7 @@ static int gate_profile_seed(real *x, int npar)
     cov2 = matrix(1, np2, 1, np2);
     for (i = 1; i <= nhead; i++) x2[i] = x[i];
     for (i = 1; i <= ntail; i++) x2[nhead + i] = x[nhead + nmid + i];
-    v2.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    v2.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x2, &v2, &ifr, 1, 0);
 
     /*  A STARTING POINT THAT IS ADMISSIBLE, AND THE LIKELIHOOD CHOOSES IT.
@@ -6239,7 +6241,7 @@ static int rolling_eval(real *x, int E, int H)
      *  this program's version number (HOMOLOGATION.md 4t), running with an
      *  undefined truncation.  Found on 2026-08-22 by running valgrind over P6's
      *  new paths.  BUG-14.                                                   */
-    vf.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    vf.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     if (ifr == 0)
         elf(vf.m, vf.n, vf.p, vf.q, vf.mu, vf.phi, vf.theta, vf.qq, vf.w,
             1.0, vf.xitol, TRUE, vf.a, &p1, &p2, &p3, &ifr);
@@ -6302,7 +6304,7 @@ static int rolling_eval(real *x, int E, int H)
             nobs = o;
             ifr = 0;
             vec_shootx(x, &vf, &ifr, 1, 0);
-            vf.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+            vf.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
             if (ifr == 0)
                 elf(vf.m, vf.n, vf.p, vf.q, vf.mu, vf.phi, vf.theta, vf.qq, vf.w,
                     1.0, vf.xitol, TRUE, vf.a, &p1, &p2, &p3, &ifr);
@@ -6390,7 +6392,7 @@ static int forecast_at_origin(real *x, real sigma2_est, real **B2, int o, int H)
     if (o < 10 || o > nobs_full) return 1;
     nobs = o;
     vec_shootx(x, &vf, &ifr, 1, 0);
-    vf.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    vf.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     if (ifr == 0)
         elf(vf.m, vf.n, vf.p, vf.q, vf.mu, vf.phi, vf.theta, vf.qq, vf.w,
             1.0, vf.xitol, TRUE, vf.a, &p1, &p2, &p3, &ifr);
@@ -6920,9 +6922,14 @@ static int forecast_vec(struct Tvarma *v, real **B2, int H, real conf)
             }
         fprintf(outputv,
             "\n  one-step self-check: max |Ybar_t - a_t - pred(t|t-1)| = %.3e "
-            "over %d obs\n"
-            "  (the residue is the xi truncation, of order xitol = %.0e)\n",
-            worst, n - t0 + 1, fabs(v->xitol));
+            "over %d obs\n", worst, n - t0 + 1);
+        if (v->xitol > 0.0)     /* -m 2: elf truncated the xi sequence */
+            fprintf(outputv,
+                "  (the residue is the xi truncation, of order xitol = %.0e)\n",
+                v->xitol);
+        else
+            fprintf(outputv,
+                "  (the exact likelihood: the residue is rounding)\n");
     }
 
     /*  [3] The bands, through the map of [4] above and by no other route.    */
@@ -7936,7 +7943,7 @@ static int model_at(real *x, struct Tvarma *v)
 {
     int ifs = 0, ife = 0;
     real pi1, pi2, pi3;
-    v->xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    v->xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
     vec_shootx(x, v, &ifs, 1, 0);
     if (ifs != 0) return 0;
     elf(v->m, v->n, v->p, v->q, v->mu, v->phi, v->theta, v->qq, v->w, 1.0,
@@ -9523,7 +9530,7 @@ static int run_rungs(void)
             np = calc_nparametrs();
             xr = vector(1, np); devr = vector(1, np);
             covr = matrix(1, np, 1, np);
-            vr.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+            vr.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
             if (have_below) pack_r0(xr, Fc, Tc, Sc, muc);
             else            init_guess(xr, np);
             {
@@ -9648,7 +9655,7 @@ static int run_specs(void)
             np = calc_nparametrs();
             xs = vector(1, np); devs = vector(1, np);
             covs = matrix(1, np, 1, np);
-            vs.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+            vs.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
             init_guess(xs, np);
             if (global_warma) {
                 /*  the same admissible shrinkage the normal route uses         */
@@ -9836,7 +9843,7 @@ static int run_ma_ar_test(void)
         build_y2_levels();
         np0 = calc_nparametrs();
         x0 = vector(1, np0); dev0 = vector(1, np0); cov0 = matrix(1, np0, 1, np0);
-        v0.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+        v0.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
         init_guess(x0, np0);
         /*  P12: the search makes the start admissible first -- the ladder this
          *  fit lacked (BUG-35) -- and keeps the best of its starts.          */
@@ -10060,7 +10067,7 @@ static int run_lrtest(void)
             bnd[rr]  = 0;
             if (ok && global_q > 0) {
                 struct Tvarma vb; int ifb = 0; real mm = 1.0e12;
-                vb.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+                vb.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
                 vec_shootx(xr, &vb, &ifb, 1, 0);
                 if (ifb == 0) report_operator_roots("", vb.theta, vb.m, vb.q, &mm, 1);
                 vec_shootx(xr, &vb, &ifb, 0, 1);
@@ -11629,11 +11636,11 @@ int main(int argc, char *argv[])
      *  VECM into that stationary system is Mauricio (2006).  Naming the
      *  algorithm and citing it in parentheses is what a results file does; the
      *  full references are in docs/REFERENCES.md.                            */
-    fprintf(outputv, "Estimation       : %s\n", (met == 2)
+    fprintf(outputv, "Estimation       : %s\n", (met == 1)
             ? "Exact Unconditional Maximum Likelihood, Algorithm AS 311 "
-              "(Mauricio 1997), xi sequence NOT truncated (-m 2)"
-            : "Exact Unconditional Maximum Likelihood, Algorithm AS 311 "
-              "(Mauricio 1997), xi sequence truncated at 1e-3");
+              "(Mauricio 1997)"
+            : "Approximate Unconditional Maximum Likelihood, Algorithm AS 311 "
+              "(Mauricio 1997), xi sequence truncated at 1e-3 (-m 2)");
     fprintf(outputv, "Transformation   : VECM to stationary VARMA "
                      "(Mauricio 2006)\n");
     fprintf(outputv, "Deterministic    : case %d -- %s%s%s\n",
@@ -11850,7 +11857,7 @@ int main(int argc, char *argv[])
 
     struct Tvarma varma1;
     macheps = cmacheps();
-    varma1.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    varma1.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
 
     /* With alpha = A*psi the FREE model is needed for the LR, so H(r) is
        estimated first and H1(r) afterwards.  The degrees of freedom are
@@ -12050,7 +12057,7 @@ int main(int argc, char *argv[])
         nar = nlam_ + nf_w * nser * global_r;
         ar0 = vector(1, (nar > 0 ? nar : 1));
         for (i2 = 1; i2 <= nar; i2++) ar0[i2] = x[nmean_ + i2];
-        vt.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+        vt.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;
         vec_shootx(x, &vt, &ift, 1, 0);
         for (mi = 0; mi < 6; mi++) {
             real pi1, pi2, pi3;

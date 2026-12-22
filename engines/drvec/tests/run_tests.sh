@@ -521,27 +521,34 @@ golden() {
 #  bajo -mafree, para que la parametrizacion anterior siga protegida: es la que
 #  sostiene todo el registro previo a esta fecha.
 #  -diagma no se movio: es una restriccion distinta, que el defecto no toca.
-golden  -4.0893040918 "$MM" 2 1 1 -case 1 -marow
-golden   2.3039690333 "$MM" 2 1 1 -case 2 -marow
-golden   2.3074789504 "$MM" 2 1 1 -case 3 -marow
+#  2026-12-22: EL DEFECTO VUELVE A SER LA EXACTA (-m 1; la condicion met == 2
+#  estaba invertida desde la primera version, drvarma docs/ESTUDIO-xitol.md).
+#  Estos valores se mueven con el: los interiores en el tamano del sesgo del
+#  truncamiento (matri 8e-4, -marow 7e-4..4e-3); los que acaban con una raiz MA
+#  en el muro (0.99995) en lo que cambia el camino del optimizador, hasta 0.67
+#  (-case 1 -mafree). En el muro no se trunca: la logL antigua tambien era
+#  exacta, y es el camino, no la verosimilitud, lo que cambia.
+golden  -4.0900359676 "$MM" 2 1 1 -case 1 -marow
+golden   2.3015803416 "$MM" 2 1 1 -case 2 -marow
+golden   2.3051410208 "$MM" 2 1 1 -case 3 -marow
 golden  -3.5511860134 "$MM" 2 1 1 -case 2 -marow -diagar
 golden   0.9355032708 "$MM" 2 1 1 -case 2 -diagma
-golden  -2.6623400220 "$MM" 2 1 1 -case 2 -marow -diagcov
-golden   2.1765180953 "$MM" 2 1 1 -case 2 -marow -fixb2
+golden  -2.6665160002 "$MM" 2 1 1 -case 2 -marow -diagcov
+golden   2.1776989698 "$MM" 2 1 1 -case 2 -marow -fixb2
 golden   0.7822395343 "$MM" 2 1 1 -case 2 -marow -fixb2 0
 
 #  The default IS the free class since 2026-09-23 (BUG-48): with no class
 #  asked for, the fit must land exactly where -mafree does.
-golden   6.4786201604 "$MM" 2 1 1 -case 2
+golden   5.9189319638 "$MM" 2 1 1 -case 2
 
 #  La clase libre, con los valores que eran el defecto hasta el 2026-08-20.
-golden   3.6856397544 "$MM" 2 1 1 -case 1        -mafree
-golden   6.4786201604 "$MM" 2 1 1 -case 2        -mafree
-golden   6.9994563633 "$MM" 2 1 1 -case 3        -mafree
+golden   3.0127728697 "$MM" 2 1 1 -case 1        -mafree
+golden   5.9189319638 "$MM" 2 1 1 -case 2        -mafree
+golden   6.4618825803 "$MM" 2 1 1 -case 3        -mafree
 golden   1.0712154882 "$MM" 2 1 1 -case 2 -mafree -diagar
-golden   0.5696296891 "$MM" 2 1 1 -case 2 -mafree -diagcov
-golden   5.4717136367 "$MM" 2 1 1 -case 2 -mafree -fixb2
-golden   3.0123641758 "$MM" 2 1 1 -case 2 -mafree -fixb2 0
+golden   0.5643573107 "$MM" 2 1 1 -case 2 -mafree -diagcov
+golden   6.4768158027 "$MM" 2 1 1 -case 2 -mafree -fixb2
+golden   3.0123577412 "$MM" 2 1 1 -case 2 -mafree -fixb2 0
 golden 573.9601581380 "$UK" 2 0 2 -case 2   # BUG-64: was 570.2297, a tc3 local optimum; -multistart 30 found this one (benchmark JJ)
 golden 858.3431076100 "$DK" 2 0 2 -case 2   # s=3, r=2: guards the B2 read order
 golden -318.8131393592 data/AL.inp 2 0 1 -case 2 -differenced
@@ -673,8 +680,8 @@ fi
 run "$MM" 2 1 1 -case 2 -mafree -seed tests/fixtures/mmres
 got=$(logelf_of "$TMP/case")
 if [ -z "$got" ]; then bad "seeded fit from fixtures" "no logelf"
-elif near "$got" 6.4460747665; then ok "seeded from .pre fixtures = $got"
-else bad "seeded fit from fixtures" "expected 6.4460747665, got $got"; fi
+elif near "$got" 6.4624433111; then ok "seeded from .pre fixtures = $got"
+else bad "seeded fit from fixtures" "expected 6.4624433111, got $got"; fi
 echo
 
 # ==================================== 6 RESTRICTIONS ON ALPHA (H1(r)) ==
@@ -1200,7 +1207,11 @@ fi
 
 # ... and on Milan, where matri and free pass the rank condition but sit with an
 # MA root on the unit circle (BUG-49), the chi2 is withheld for THAT reason.
-run data/pairs/milan.inp 2 1 1 -case 2 -mean -specs
+# Under -m 2 (approximate): there the optimizer stops matri at the wall, below
+# the 1.0001 threshold. With the exact default matri converges on the gradient
+# at modulus 1.00030 (as matri alone does under either method), above it, and
+# the p-value is licensed; the guard is what this checks, so -m 2.
+run data/pairs/milan.inp 2 1 1 -case 2 -mean -specs -m 2
 if grep -aq "marow   -> matri .*MA root on the unit circle" "$TMP/case.out"; then
     ok "specs: no chi2 p-value across an MA root on the unit circle (BUG-49)"
 else bad "specs: MA boundary" "$(grep -a 'marow   -> matri' "$TMP/case.out")"; fi
@@ -1977,8 +1988,9 @@ echo
 #     Ybar_t con la informacion hasta t-1 tiene que ser Ybar_t - a_t.  Los a_t
 #     los calcula elf por AS 311, no esta rutina, asi que la comprobacion no es
 #     circular: ata la recursion, la convencion de la media y los indices.  Con
-#     q >= 1 el residuo es la truncacion de xi -- de orden 1e-3 -- y con -m 2,
-#     que la apaga, baja a cero de maquina.  Las dos direcciones se comprueban.
+#     la exacta (el defecto, -m 1) es cero de maquina; con -m 2, que trunca xi,
+#     el residuo es de orden 1e-3 a lo sumo (hasta el 22-dic-2026 era al reves:
+#     la condicion met == 2 estaba invertida).  Las dos direcciones.
 #
 #   - EL PASO A NIVELES, que es donde vive BUG-10 del programa hermano: alli el
 #     nivel se integraba bien en la media y mal en la varianza porque cada una
@@ -1993,18 +2005,20 @@ echo
 #     BUG-10 se manifiesta.
 echo "[8d] the forecast: the recursion, and the step to levels (P5)"
 
+run "$MM" 2 1 1 -case 2 -m 2 -f 6
+sc2=$(sed -n 's/.*one-step self-check.* = \([0-9.e+-]*\) over.*/\1/p' "$TMP/case.out")
+if [ -z "$sc2" ]; then bad "forecast self-check, -m 2" "not emitted"
+elif awk -v v="$sc2" 'BEGIN{exit !(v < 1e-3)}'; then
+    ok "under -m 2 the recursion agrees with elf's residuals to $sc2 (at most the xi truncation)"
+else bad "forecast self-check, -m 2" "$sc2, which is larger than xitol"; fi
+
 run "$MM" 2 1 1 -case 2 -f 6
 sc=$(sed -n 's/.*one-step self-check.* = \([0-9.e+-]*\) over.*/\1/p' "$TMP/case.out")
 if [ -z "$sc" ]; then bad "forecast self-check" "not emitted"
-elif awk -v v="$sc" 'BEGIN{exit !(v < 1e-3)}'; then
-    ok "one-step recursion agrees with elf's residuals to $sc (xi truncation)"
-else bad "forecast self-check" "$sc, which is larger than xitol"; fi
-
-run "$MM" 2 1 1 -case 2 -m 2 -f 6
-sc2=$(sed -n 's/.*one-step self-check.* = \([0-9.e+-]*\) over.*/\1/p' "$TMP/case.out")
-if awk -v v="$sc2" 'BEGIN{exit !(v < 1e-10)}'; then
-    ok "and with the truncation off it is machine zero ($sc2)"
-else bad "forecast self-check, -m 2" "$sc2, expected machine zero"; fi
+elif awk -v v="$sc" 'BEGIN{exit !(v < 1e-10)}' &&
+     grep -aq "the exact likelihood: the residue is rounding" "$TMP/case.out"; then
+    ok "with the exact default it is machine zero ($sc), and the note says why"
+else bad "forecast self-check" "$sc, expected machine zero"; fi
 
 #  La banda a un paso contra la Sigma del informe.  Hasta BUG-18 (2026-09-23)
 #  esa Sigma salia en el orden interno con etiquetas del .inp y esta prueba la
@@ -2893,10 +2907,18 @@ for m in 1 2; do
         ok "gate: a correct pair with theta near 1 verifies under -m $m"
     else bad "gate -m $m" "$(grep -a 'crossing identity' "$TMP/case.out")"; fi
 done
-if grep -aq "^Estimation .*Exact.*NOT truncated" "$TMP/case.out" &&
+#     2026-12-22: -m 1, the default, is the exact likelihood again and -m 2
+#     the approximate (xi truncated at 1e-3), as in fue and as the code was
+#     designed; the mapping had been inverted from the first version, and
+#     BUG-47 relabelled it instead (drvarma docs/ESTUDIO-xitol.md).
+if grep -aq "^Estimation .*Approximate .*truncated at 1e-3 (-m 2)" "$TMP/case.out" &&
    ! grep -aq "Conditional (Approximate)" "$TMP/case.out"; then
-    ok "-m 2 is labelled as what it is: exact ML, xi not truncated"
+    ok "-m 2 is labelled as what it is: approximate ML, xi truncated at 1e-3"
 else bad "-m 2 label" "$(grep -a '^Estimation' "$TMP/case.out")"; fi
+run tests/repro/fixtures/gate_hi.inp 1 1 0 -diagar -diagma -diagcov
+if grep -aq "^Estimation  *: Exact Unconditional Maximum Likelihood, Algorithm AS 311 (Mauricio 1997)$" "$TMP/case.out"; then
+    ok "the default is labelled exact ML"
+else bad "default label" "$(grep -a '^Estimation' "$TMP/case.out")"; fi
 echo
 
 # 8t. OPTION COMBINATIONS THAT USED TO CRASH OR LIE (BUG-30, BUG-31).  Two are

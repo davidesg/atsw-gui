@@ -7,6 +7,44 @@ publicación: `v*`.
 
 ## 0.14 — sin publicar
 
+### Corregido — el defecto `-m 1` vuelve a ser la verosimilitud exacta
+
+- drvec heredó de drvarma 0.4.1 la línea `xitol = (met == 2) ? -1e-3 : 1e-3`,
+  invertida desde la primera versión: el diseño (y fue, `eml`/`aml`) hace de
+  1 la exacta y de 2 la aproximada, pero `-m 1` truncaba la secuencia ξ en
+  1e-3. El BUG-47 corrigió las etiquetas en lugar del código; se deshace.
+  Ahora `-m 1`, el defecto, es la exacta, y `-m 2` la aproximada. Son 18
+  puntos de evaluación, más la σ² del `.pre` univariante (`drvec.c:3730`),
+  que se evaluaba siempre truncada y ahora sigue a `-m` como fue.
+- Cabecera del `.out`: «Exact Unconditional Maximum Likelihood, Algorithm AS
+  311 (Mauricio 1997)» por defecto; «Approximate …, xi sequence truncated at
+  1e-3 (-m 2)» con `-m 2`. Ningún lector la interpreta.
+- Lo que se mueve (old → new, logelf), sobre el conjunto golden:
+
+  | caso | antes | ahora | raíz MA mínima |
+  |---|---|---|---|
+  | `matri` (interior, converge limpio) | 2.55535 | 2.55452 | 1.76 |
+  | `-marow` (`-case 1/2/3`) | | −7e-4 a −4e-3 | interior |
+  | `fixb2`, `weakex`, `diag` | | 6e-6, 6e-5, 2e-5 | |
+  | `base2`, `mafree`, `fdhess`, `forecast`, `multistart` | 6.47862 | 5.91893 | 0.99995, el muro |
+  | `base3` | 6.99946 | 6.46188 | el muro |
+  | `case1` | 3.68564 | 3.01277 | el muro |
+  | `warma` | −13.73665 | −19.16415 | el muro |
+  | `m3` | −471.81718 | −472.39741 | el muro |
+  | `estwin` | 14.34755 | 15.08626 | el muro |
+  | `q0`, `rank0`, `rank2`, `mawarma`, `r0` | sin cambio | | |
+
+  Con una raíz MA en el muro nunca se trunca (las raíces en 0.99995 hacen
+  decaer ξ más despacio que n): la logL antigua de esos casos también era
+  exacta, y lo que cambia es el CAMINO del optimizador, que sí truncaba en los
+  puntos intermedios. En cuatro de esos cinco el camino aproximado acababa más
+  alto. Es el comportamiento conocido del optimizador en el muro del MA; la
+  escalera no invierte ni restringe el MA en el multivariante (BUG-0030, A2).
+- Milan `-specs` (BUG-49): con la exacta `matri` converge por el gradiente con
+  módulo 1.00030, por encima del umbral 1.0001, y el χ² sale; la prueba de la
+  guarda pasa a correr con `-m 2`, donde `matri` sigue parando en el muro.
+- `tests/golden/hashes.txt` regenerado; la batería, con los valores nuevos.
+
 ### El banco de previsión, vuelto a medir tras BUG-68 (HOMOLOGATION §4y)
 
 - Con `q = 0` no se mueve ningún número. Con `q = 1` y la clase MA libre, el

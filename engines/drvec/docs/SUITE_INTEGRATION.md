@@ -127,7 +127,7 @@ wrote from `drvec`'s own `-writeinp` output:
 paragraph said they did.** It read that both were the format's own rounding.
 Measured, on the diagonal rung with `-diagar -diagma -diagcov`:
 
-| | truncation on (`-m 1`) | off (`-m 2`) |
+| | truncation on (`-m 1` until 2026-12-22, `-m 2` since) | off (`-m 2` until then, `-m 1` since) |
 |---|---|---|
 | `q = 0` | −1.123e−12 | −1.123e−12 |
 | `q = 1` | **−1.773e−05** | **−1.634e−10** |

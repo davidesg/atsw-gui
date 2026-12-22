@@ -67,7 +67,7 @@ the regular AR and MA orders. Results are written to `file.out` (and
 |--------|---------|
 | `-mean` | estimate a mean / drift term |
 | `-diagar` / `-diagma` / `-diagcov` | restrict AR / MA / innovation covariance to diagonal |
-| `-m 1\|2` | exact maximum likelihood: ξ truncated at 1e-3 (1, default) or untruncated (2) |
+| `-m 1\|2` | 1 (default): exact maximum likelihood; 2: approximate, ξ truncated at 1e-3 (Mauricio 1997) (until 2026-12-22 the two numbers were swapped: `-m 1` truncated) |
 | `-lik elf\|shea\|both` | the likelihood: Mauricio's AS 311 (default), Shea's AS 242, or elf checked against Shea |
 | `-hessian fd\|bfgs` | standard errors from fdhess at the optimum (default) or from the BFGS Hessian |
 | `-twostep` | two-step (Hannan–Rissanen) initialization (only with q>0) |

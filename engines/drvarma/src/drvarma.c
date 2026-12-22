@@ -23,8 +23,8 @@
 /*         -diagar     : diagonal AR matrices (default: full)               */
 /*         -diagma     : diagonal MA matrices (default: full)               */
 /*         -diagcov    : diagonal covariance matrix (default: full)         */
-/*         -m method   : 1 = exact, xi truncated at 1e-3 (default); 2 = exact, */
-/*                       no truncation (the labels were swapped until 5.0)    */
+/*         -m method   : 1 = exact (default); 2 = approximate, the xi       */
+/*                       sequence truncated at 1e-3 (Mauricio 1997, AS 311)   */
 /*         -twostep    : use two-step initialization (diagonal then full)   */
 /*****************************************************************************/
 
@@ -76,7 +76,9 @@ int global_include_mean = 0;
 int global_diag_ar = 0;
 int global_diag_ma = 0;
 int global_diag_cov = 0;
-int met = 1;   /* 1: exact, xi truncated at 1e-3 (xitol > 0); 2: exact, untruncated */
+int met = 1;   /* 1: exact (xitol < 0, the xi sequence whole); 2: approximate, xi
+                  truncated at 1e-3. As fue's eml/aml and the original design; the
+                  mapping was inverted from the start (ESTUDIO-xitol.md) */
 int global_twostep = 0;  /* two-step initialization */
 
 /* Fixed-parameter recursive forecasting: estimate once on the first g_estwin
@@ -144,7 +146,7 @@ int main(int argc, char *argv[])
         printf("drvarma %s\n", DRVARMA_VERSION_FULL);
         printf("Usage: %s file p q [-mean] [-diagar] [-diagma] [-diagcov] [-m method] [-twostep]\n", argv[0]);
         printf("       [-volexp [alpha window]] [-volmov [window]]\n");
-        printf("  method: 1 = exact, xi truncated at 1e-3 (default); 2 = exact, no truncation\n");
+        printf("  method: 1 = exact (default); 2 = approximate (xi truncated at 1e-3)\n");
         printf("  -twostep: use two-step initialization (diagonal then full)\n");
         printf("  -lik elf|shea|both: exact likelihood by Mauricio's AS 311 (default), by\n"
                "       Shea's AS 242 (the independent benchmark), or elf checked against\n"
@@ -456,7 +458,7 @@ int main(int argc, char *argv[])
     ifault  = 0;
     macheps = cmacheps();
 
-    varma1.xitol = (met == 2) ? -1.0e-3 : 1.0e-3;
+    varma1.xitol = (met == 1) ? -1.0e-3 : 1.0e-3;   /* as fue.c [7] */
 
     debug_print_vector("Final x (before estimation)", x, npar);
     /* [7] Estimate */

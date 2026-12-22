@@ -66,8 +66,8 @@ Measured on mink–muskrat, `p=2 q=1 r=1 -case 2`:
 
 | | |
 |---|---|
-| as it stands | **3.5·10⁻⁴** |
-| with `-m 2`, which switches the `ξ` truncation off | **1.8·10⁻¹⁵** |
+| with the `ξ` truncation (the default until 2026-12-22, `-m 2` since) | **3.5·10⁻⁴** |
+| without it (the exact likelihood, `-m 1`, the default since 2026-12-22) | **1.8·10⁻¹⁵** |
 
 So the residue **is the truncation**, of order `xitol = 10⁻³`, and not an error
 — the same mechanism [HOMOLOGATION.md](HOMOLOGATION.md) §1b measures on the

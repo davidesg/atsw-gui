@@ -9,6 +9,27 @@ Versions up to 0.4 were maintained as directory snapshots (`drvarma_v.01` …
 
 ## [5.0.0] — unreleased
 
+### Fixed — the default `-m 1` is the exact likelihood again, as designed
+
+- From the first version the line that turns the method into AS 311's
+  tolerance was inverted: `xitol = (met == 2) ? -1e-3 : 1e-3`. The header,
+  the help and `met = 1` all said 1 = exact (the default), 2 = approximate,
+  as in fue (`eml`/`aml`), but `-m 1` truncated the ξ sequence at 1e-3 and
+  `-m 2` was the exact one. BUG-47 (drvec) and 5.0 fixed the labels instead
+  of the code; that is undone.
+- Now `-m 1`, the default, is the exact likelihood (ξ whole, `xitol < 0`) and
+  `-m 2` the approximate (ξ truncated at 1e-3, Mauricio 1997). The ladder
+  (`escalera.c`) likewise. Study: `docs/ESTUDIO-xitol.md`.
+- The tests of elf against Shea now run without `-m`, so they check that the
+  default is exact.
+- In the `.inp` bench three references move, the three with MA roots at the
+  invertibility wall (c2, c3, c7), where the optimizer stops at the wall
+  either way (in two of them the approximate path ended higher: c2 66.896
+  → 66.207, c7 134.230 → 134.204; c3 −871.324 → −871.017). At the wall
+  nothing is truncated, so the old values were exact too: what changes is
+  the optimizer's path. The ladder neither flips nor restricts the MA
+  (BUG-0030, A2). The rest is unchanged.
+
 ### Fixed — BUG-0011: an own zero on route V no longer stops the ladder
 
 On route V the own part starts at the univariate's regular polynomials, and

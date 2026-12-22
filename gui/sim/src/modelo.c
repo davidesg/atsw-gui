@@ -588,8 +588,8 @@ GtkWidget *modelo_pagina_new( Sim *m )
     gtk_widget_set_tooltip_text( M->c_redet, "Por omisión quedan fijos en el .pre" );
     M->c_fixarma = gtk_check_button_new_with_label( "El ARMA univariante, fijo (-fixarma)" );
     gtk_widget_set_tooltip_text( M->c_fixarma, "Por omisión se reestima con la dinámica cruzada" );
-    M->c_m2 = gtk_check_button_new_with_label( "Exacta sin truncar (-m 2)" );
-    gtk_widget_set_tooltip_text( M->c_m2, "Por omisión, exacta con xi truncado en 1e-3" );
+    M->c_m2 = gtk_check_button_new_with_label( "Aproximada: xi truncado en 1e-3 (-m 2)" );
+    gtk_widget_set_tooltip_text( M->c_m2, "Por omisión, la verosimilitud exacta (AS 311 sin truncar)" );
     M->cb_hessian = gtk_combo_box_text_new();
     gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_hessian), "fdhess en el óptimo" );
     gtk_combo_box_text_append_text( GTK_COMBO_BOX_TEXT(M->cb_hessian), "BFGS de la búsqueda" );

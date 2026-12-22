@@ -98,7 +98,7 @@ in case 1, where nothing does. `drvec` warns.
 | `-irfboot N` | **bands for the level responses and the FEVD** by parametric bootstrap: `N` samples simulated from the fitted model (the rank bootstrap's generator) and **refitted as the data were** — same rank, same restrictions (`-weakex`/`-alpha`, `-fixb2row`, `-xsys`, the drift mask), same ladder start. Percentile bands (Efron), 90 % and 95 %, conditional on `r`; a summary in the `.out` and every response at every `k` in `<base>.irfboot` (CSV). Deterministic generator: reproducible. Levels layout; refused with `-xlink`, `-trend`, `-warma`, `-estwin` and the modes |
 | `-mean` | include a mean; implies case 2 unless a case was given |
 | `-diagar` `-diagma` `-diagcov` | restrict `Fᵢ`, `Θⱼ` or `Σ` to be diagonal |
-| `-m 1\|2` | both **exact** maximum likelihood: 1 (default) truncates the `ξ` sequence at 1e-3, 2 does not. Not a conditional ML (BUG-47) |
+| `-m 1\|2` | 1 (default): **exact** maximum likelihood; 2: approximate, the `ξ` sequence truncated at 1e-3 (until 2026-12-22 the two numbers were swapped: `-m 1` truncated). Not a conditional ML (BUG-47) |
 | `-differenced` | legacy layout: columns `1…s` already differenced |
 
 ### Restrictions
@@ -729,8 +729,9 @@ approximating.
 The forecast is computed on the transformed system, where the model is
 stationary, and the transformation is inverted afterwards — the same route the
 bootstrap already takes. Every forecast prints a **one-step self-check** against
-the engine's own residuals; with `q ≥ 1` its residue is the `ξ` truncation, of
-order `xitol`, and `-m 2` takes it to machine zero.
+the engine's own residuals; with the exact default it is at machine zero, and
+under `-m 2` (approximate) with `q ≥ 1` its residue is the `ξ` truncation, of
+order `xitol`.
 
 The bands are **theoretical**. They come from the model's own innovation
 covariance and say nothing about whether the specification is right, and

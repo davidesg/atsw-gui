@@ -131,9 +131,11 @@ Las puertas diagonales (drvarma `ladder.py:1558`, `escalera.c:3581`; drvec
   | c3 VARMA(1,1) | −871.324 | −871.017 |
   | c7 VARMA(1,1), dos pasos | 134.230 | 134.204 |
 
-  Ninguno de los dos caminos es fiable en la frontera: es el problema del
-  optimizador en el muro del MA, no de la verosimilitud, y queda para su
-  propio estudio (§8).
+  Es el comportamiento conocido del optimizador en el muro del MA, no de la
+  verosimilitud. En el multivariante la escalera no invierte el MA ni
+  restringe (BUG-0030, 22-nov-2026; A2, 24-nov-2026): la inversión θ → 1/θ es
+  de fue y tiene sentido en el univariante, no aquí. No se reabre (David,
+  22-dic-2026).
 
 ## 7. Plan (regla de oro: estudio → C + batería → hermanos C → porte → GUI)
 
@@ -165,9 +167,7 @@ Las puertas diagonales (drvarma `ladder.py:1558`, `escalera.c:3581`; drvec
 8. **atsw-validate**: las filas de `varma_real`/`varma_simulated` con dos
    valores (XITOL 1e-10 y el reportado) vuelven a ser una sola, `equal` a
    1e-6; `recorded.json` regrabado.
-9. **Aparte, su propio estudio**: el optimizador en la frontera de
-   invertibilidad del MA (c2, c7, WTI–IPC), donde el óptimo depende del camino.
-10. Release según `PUBLISHING.md`, con nota en el CHANGELOG de cada paquete:
+9. Release según `PUBLISHING.md`, con nota en el CHANGELOG de cada paquete:
     «el valor por defecto vuelve a ser la verosimilitud exacta; las cifras
     publicadas con versiones anteriores eran la aproximada con ξ truncado en
     1e-3».

@@ -1,9 +1,8 @@
 # XITOL en AS 311: qué controla y cuánto cuesta (22-dic-2026)
 
-*Estudio, sin cambios en ningún motor. Lo motivó `atsw-validate` (art-python):
+*Estudio. La corrección del valor por defecto va en su propio PR, C primero. Lo motivó `atsw-validate` (art-python):
 en el mismo punto, la logL de drvarma con parte MA difería 7.3e-6 de la de
-statsmodels VARMAX. Cambiar el valor por defecto exige el visto bueno de David
-y, si se hace, va primero en el C de drvarma y drvec, con todas las baterías
+statsmodels VARMAX. Con el visto bueno de David (22-dic-2026) se corrige el valor por defecto; va primero en el C de drvarma y drvec, con todas las baterías
 (`make check`).*
 
 ## 1. Qué controla (código)
@@ -17,7 +16,7 @@ y, si se hace, va primero en el C de drvarma y drvec, con todas las baterías
 - Valores por defecto en la suite:
   - fue: `eml` (por defecto) usa XITOL = −1e-3, sin truncar; `aml`, «aproximada», usa +1e-3 (`fue/src/fue.c:164-172`, `:1182`).
   - drtran: siempre −1e-3 (`drtran.c:3238`).
-  - drvarma y drvec: por defecto +1e-3 con `-m 1`; `-m 2` no trunca (`drvarma.c:26,79,442`; `drvec.c:194-196`). Las etiquetas «2 = approximate» estaban cambiadas y se corrigieron en drvarma 5.0 (CHANGELOG:178) y en el BUG-47 de drvec.
+  - drvarma y drvec: por defecto +1e-3 con `-m 1`; `-m 2` no trunca (`drvarma.c:26,79,442`; `drvec.c:194-196`). **Es un error de código desde el origen**, no un diseño: el drvarma más antiguo que se conserva (`drvarma_source/drvarma_v.01/old/drvarma.old.c`, 5-mar-2026) dice «1 = exact, 2 = approximate (default: 1)» y `int met = 1`, pero su l. 362 traduce `xitol = (met == 2) ? -1e-3 : 1e-3`: la condición del revés. fue, de donde viene el código, numera 1 = `eml` y 0 = `aml` y escribe `(met == 1) ? -1e-3 : 1e-3`; al pasar a la numeración 1/2 la condición quedó invertida (inferido). En el BUG-47 de drvec (24-sep-2026) y en drvarma 5.0 (28-sep-2026) se tomó el código por bueno y se corrigieron los textos; lo correcto era corregir el código. Con el visto bueno de David (22-dic-2026) se corrige: `-m 1`, el valor por defecto, vuelve a ser la exacta, como en el diseño original y en fue.
 - Porte: `ladder.py:974` (`method=2` → −1e-3); la puerta evalúa sin truncar (`ladder.py:1558-1568`; C `drvec.c:3273-3292`). `estimate_py.py:285` solo admite ±1e-3: reestimar con 1e-10 exige tocar código; `Model(method=2)` (sin truncar) sí.
 
 ## 2. Qué dicen los artículos
@@ -92,5 +91,5 @@ y, si se hace, va primero en el C de drvarma y drvec, con todas las baterías
 
 **Inferido**
 - XITOL es una opción de eficiencia y no una condición de precisión. Mauricio la presenta como evaluación aproximada que ahorra cálculo, y su fue, el motor original, usa por defecto la exacta.
-- Que drvarma y drvec trunquen por defecto parece herencia de las etiquetas cambiadas (`-m 1/2`), no una decisión documentada.
+- Que drvarma y drvec trunquen por defecto es el error de código de la §1 (la condición `met == 2` invertida desde la primera versión), no una decisión: el diseño, como en fue, hace de la exacta el valor por defecto. La exacta es la que da sentido a la suite.
 - Pasar a −1e-3 cambiaría las cifras publicadas en ≤ 1e-5 en logL y en ≲ 1e-3 ee en los casos bien identificados. En los de cresta, el optimizador puede acabar en otro punto. Ese cambio debería decidirse con la batería completa y no aquí.
